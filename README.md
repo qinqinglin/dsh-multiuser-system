@@ -6,103 +6,144 @@
 
 ## Summary
 
-Teams can share one Web address while each user signs in with their existing account and works in a private `workspace`. The bundle provisions a default workspace for new accounts and starts each tenant worker on demand. It preserves existing workspace mappings and supports phone-based A2A routing for provisioned users.
+Teams share one Web address while each person signs in with their existing account and works in a private `workspace`. The bundle validates sign-in through the existing account service, provisions a default workspace after successful registration, and starts each tenant's Web worker on demand. Existing users keep their recorded workspace and Home during migration.
 
 ![Multi-user sign-in form with account and password fields](docs/images/sign-in.jpg)
 
 ## Contents
 
-- [Install](#install)
-- [Sign in and use a workspace](#workspace)
-- [How it works](#architecture)
+- [Install from npm](#install)
+- [Sign-in and registration](#accounts)
+- [Private workspaces](#workspace)
+- [How a request reaches a tenant](#architecture)
+- [A2A with an external user ID](#a2a)
 - [Configure for production](#deploy)
 - [Migrate existing workspaces](#migration)
 - [Find it in plugin indexes](#discover)
 - [Build and verify](#verify)
 
 <a id="install"></a>
-## Install
+## Install from npm
 
-Use Node.js 24 or later and a DSH Web build compatible with `0.2.1-rc.3` that provides Web request dispatch, private IPC, and workspace root enforcement. Connect an account service that provides the login and registration API described below. Both the host extensions and the account service are runtime requirements.
-
-Copy the download link for `dsh-multiuser-system-0.1.6.tgz` from **Assets** on the release page. In the compatible DSH checkout, pass that link as the last argument. [GitHub Releases](https://github.com/qinqinglin/dsh-multiuser-system/releases)
+Use Node.js 24 or later and a DSH Web build compatible with `0.2.1-rc.3` that provides Web request dispatch, private IPC, and workspace root enforcement. Published version `0.1.6` is available through the npm registry. [npm package](https://www.npmjs.com/package/dsh-multiuser-system)
 
 ```powershell
-pnpm dsh plugin --profile web add "https://github.com/qinqinglin/dsh-multiuser-system/releases/download/v0.1.6/dsh-multiuser-system-0.1.6.tgz"
+dsh plugin --profile web add dsh-multiuser-system
 ```
 
-You can also pass the archive's absolute path or paste its URL into the profile's **Add plugin** dialog. The Web profile starts the bundle after the profile is configured. Restart a running Web profile after changing its installed bundle.
+From a compatible source checkout, run `pnpm dsh plugin --profile web add dsh-multiuser-system`. The profile must already exist. After installation, configure the account service and the worker launcher, then start or restart the Web profile. The same version is also available as a release archive. [GitHub Releases](https://github.com/qinqinglin/dsh-multiuser-system/releases)
+
+<a id="accounts"></a>
+## Sign-in and registration
+
+Open the shared Web address. Choose **Log in** for an existing account or **Register** when `registerEnabled` allows self-service registration. Successful registration opens the new workspace in the same browser session.
+
+| Step | What happens |
+| --- | --- |
+| Submit credentials | The browser sends the account and password to the plugin's `/__gw/login` or `/__gw/register` route with a same-origin request and a CSRF token. |
+| Verify or create the account | The Web process calls `POST /api/v1/internal/users/login` or `POST /api/v1/internal/users/register` once with `{phone,password}`. `phone` carries the account name entered in the form. The account service validates the input, enforces uniqueness, and owns the password hash. Its successful response supplies the canonical account and the active user's UUID. |
+| Provision the tenant | The plugin records the account, the account-service UUID, and the internal tenant ID. Registration and first sign-in create the workspace and Home when a mapping is missing. |
+| Start a browser session | The Web process issues a random HttpOnly, SameSite=Strict session cookie and stores its SHA-256 digest in SQLite. It sets the Secure flag on HTTPS deployments. Subsequent requests resolve the tenant from that session. Logout, expiry, or an administrative revocation ends the session. |
+
+If registration creates the account and workspace provisioning fails, the page reports that the workspace is pending. After the deployment's directory problem is resolved, sign in with the account already created to retry provisioning. The single sign-in form and session handlers are part of the bundle. [Account request handlers](src/index.mjs) · [Tenant and session storage](src/store.mjs)
 
 <a id="workspace"></a>
-## Sign in and use a workspace
+## Private workspaces
 
-1. Open the shared Web address. Use **Log in** for an existing account or **Register** when registration is enabled.
-2. After the account service accepts the credentials, the Web profile opens the account's default `workspace`. Existing accounts with a saved directory mapping open that directory and retain access to their existing Home.
-3. Choose **Add workspace** to select a subdirectory or create one with **New folder**. The picker and workspace registration use the tenant's workspace as their root.
+Every new tenant sees a default directory named `workspace`. For a portable account name such as `alex_7`, its path is `<workspaceRoot>/alex_7/workspace`. If the account cannot be used as a portable directory name, the plugin derives a stable parent directory from the exact account. The SQLite tenant record stores the chosen absolute workspace and Home paths. An existing mapping continues to open those paths.
 
-![Browser directory picker showing a tenant workspace and a newly created project folder](docs/images/workspace-picker.jpg)
+The workspace contains files and project folders. New tenants receive `<stateRoot>/homes/<tenantId>` as their `DSH_HOME` for Harness state and session history. The plugin generates `tenantId` locally and stores it alongside the account service UUID. The worker starts in the tenant's workspace. Both the folder picker and workspace registration service use that workspace as their root.
 
-The sign-in form and workspace picker show the workflow using local test accounts.
+Open **Add workspace** to select an existing subdirectory. To add a project from scratch, choose **New folder**, enter its name, select it, and choose **Open**. The host registers the resulting folder as a workspace within the current tenant's root. [Tenant worker configuration](deploy/worker.patch.yml)
+
+![Directory picker showing a project folder inside a tenant workspace](docs/images/workspace-picker.jpg)
+
+The screenshots show the login form and folder picker with local test accounts.
 
 <a id="architecture"></a>
-## How it works
+## How a request reaches a tenant
 
 ```mermaid
 flowchart LR
-  B["Browser"] --> H["Shared DSH Web"]
-  H -->|Register or verify once| A["Account service"]
-  H -->|Resolve browser session| S["Tenant mapping and sessions"]
-  H -->|Private IPC| W["Tenant Web worker"]
+  B["Browser"] -->|Sign in or register| H["Shared DSH Web"]
+  H -->|One account request| A["Account service"]
+  H -->|Resolve cookie and workspace| S["SQLite tenant and session store"]
+  H -->|Private local IPC| W["On-demand tenant worker"]
   W --> F["Private workspace and Harness Home"]
-  C["Configured A2A client"] -->|Select existing phone account| H
 ```
 
-| Concern | Component |
-| --- | --- |
-| Account and password rules | The account service validates the credentials unchanged and determines username and password rules. Each browser login makes one verification request. |
-| Browser sessions | The shared Web process issues and checks a local session cookie. Logout, expiry, and account revocation end the session. |
-| Workspace and history | Each tenant has a default `workspace` and a separate `DSH_HOME`. Portable account names use the account as the parent directory. Other names use a stable derived directory. |
-| Tenant execution | The shared Web process starts a Web worker on demand and connects through private local IPC. The deployment's launcher supplies OS-level isolation. |
-| A2A | The shared Web process checks the business credential and routes supported endpoints by `user_phone` to a provisioned tenant. |
+The shared Web process serves the sign-in page before authentication. It dispatches authenticated application requests to the tenant worker through a private socket. The launcher provides process and filesystem isolation in production.
+
+<a id="a2a"></a>
+## A2A with an external user ID
+
+| Use case | Endpoint to call | User field |
+| --- | --- | --- |
+| Run in an existing Web tenant's private workspace | Shared Web origin with this bundle | `user_phone` |
+| Create or access an external application user's conversations | Separate A2A service with external identities enabled | `user_id` |
+
+### Connect a backend using `user_id`
+
+Use the business HTTP API of a separately configured DSH A2A service that supports external identities. With that service's overlay, set `A2A_CLIENT_KEYS` to a JSON map from client IDs to service keys and set `A2A_EXTERNAL_IDENTITY_CLIENTS` to a JSON array such as `["integration"]`. Use a key of at least 32 characters and keep it on the calling backend.
+
+The caller's backend authenticates its user and sends a stable account identifier as `user_id`. The A2A service verifies the client ID and bearer key and resolves the conversation owner locally from `(client ID, user_id)`. External mode resolves this identity without an account-service password login. Use a nonblank ID of up to 256 characters with no leading or trailing whitespace or control characters.
+
+Send requests to the configured A2A service origin. Put `user_id` in the JSON body for chat requests and in the query string for conversation requests.
+
+```http
+POST /a2a/chat/start
+X-A2A-Client-Id: integration
+Authorization: Bearer <service-key>
+Content-Type: application/json
+
+{"user_id":"account-7","content":"Summarize the project notes."}
+```
+
+```http
+GET /a2a/conversations?user_id=account-7
+X-A2A-Client-Id: integration
+Authorization: Bearer <service-key>
+```
+
+Chat start returns `202 Accepted` with `conversation_id` and `session_id`. Use the same client ID and user ID for later calls, including `GET /a2a/conversations/<conversation_id>/messages?user_id=account-7`.
+
+### Run in an existing Web tenant
+
+Configure `a2aClients` on the shared Web process and the matching business client ID and key on the worker A2A service. Sign in as the tenant once or provision it through account administration or migration. Use the same service headers and pass its registered mainland China mobile number as `user_phone`. For example, query `GET /a2a/conversations?user_phone=13800138000` or send `{"user_phone":"13800138000","content":"Summarize the project notes."}` to `POST /a2a/chat/start`.
+
+The browser's `userId` is the account service's current UUID. A2A's `user_id` identifies an external conversation owner scoped to its authenticated client. Connecting that external identity to an existing Web workspace requires an explicit identity mapping and tenant routing. The shared Web entry in bundle `0.1.6` returns `422 invalid_identity` when given `user_id`. [Shared Web request dispatcher](src/index.mjs)
 
 <a id="deploy"></a>
 ## Configure for production
 
-Set `DSH_MULTIUSER_CONFIG` to the JSON object for the shared Web process. Start from the deployment example and set the following fields. [Configuration example](deploy/config.example.json)
+Set `DSH_MULTIUSER_CONFIG` to a JSON object in the shared Web process environment. Start with the deployment example. [Configuration example](deploy/config.example.json)
 
 | Setting | Purpose |
 | --- | --- |
 | `publicOrigin`, `authOrigin` | Browser-facing Web origin and the account-service origin. Use HTTPS for production. Origins contain scheme, host, and optional port. |
 | `authClient`, `authSecret` | Service client ID and key for requests to the account API. |
-| `stateRoot`, `workspaceRoot` | Absolute paths for local session and tenant state, and newly provisioned workspaces. |
+| `stateRoot`, `workspaceRoot` | Absolute paths for tenant state, browser sessions, and newly provisioned workspaces. |
 | `worker.command`, `worker.args`, `worker.env` | Worker launcher, named profile arguments, and worker environment such as model defaults. |
-| `workerIsolation`, `registerEnabled`, `a2aClients` | The production launcher type, self-service registration, and the optional A2A client credential map. |
+| `workerIsolation`, `registerEnabled` | Production launcher type and self-service registration switch. |
+| `a2aClients` | Map of authorized business client IDs and keys for routing A2A requests to provisioned phone tenants. |
 
-Apply `web-picker.patch.yml` to the shared Web profile to enable the browser workspace picker. Start each tenant worker from a separate Web profile with `worker.patch.yml` as the last overlay. The shared process supplies `DSH_HOME`, `DSH_MULTIUSER_WORKSPACE`, `DSH_MULTIUSER_IPC`, and `DSH_MULTIUSER_SOCKET`. [Shared Web overlay](deploy/web-picker.patch.yml) · [Tenant overlay](deploy/worker.patch.yml)
+Apply `deploy/web-picker.patch.yml` to the shared Web profile to enable the browser workspace picker. Use a separate Web profile for the worker with `worker.patch.yml` as the last overlay. The shared process supplies `DSH_HOME`, `DSH_MULTIUSER_WORKSPACE`, `DSH_MULTIUSER_IPC`, and `DSH_MULTIUSER_SOCKET`. [Shared Web overlay](deploy/web-picker.patch.yml) · [Tenant overlay](deploy/worker.patch.yml)
 
-If your launch command explicitly names the shared picker overlay, update that argument to `deploy/web-picker.patch.yml` before starting this release.
+On Linux, set `workerIsolation` to `external` and point `worker.command` at an absolute launcher path. Give the worker access to its own directories, private IPC, required runtime files, and required service network. Use `allowUnconfined` for loopback development. [Podman launcher](deploy/podman-worker.sh) · [systemd unit](deploy/multi-user.service.example) · [Nginx example](deploy/nginx-location.conf.example)
 
-The account service accepts `POST /api/v1/internal/users/register` and `POST /api/v1/internal/users/login` with account and password in `{phone,password}`. The Web process provisions the tenant from the returned account and user ID, then issues a local browser session.
-
-On Linux, set `workerIsolation` to `external` and point `worker.command` at an absolute launcher path. Restrict the worker to its tenant directories, private IPC, required runtime files, and required service network. The examples include a rootless Podman launcher, a service unit, and an Nginx location. `allowUnconfined` is intended for loopback development. [Podman launcher](deploy/podman-worker.sh) · [systemd unit](deploy/multi-user.service.example) · [Nginx example](deploy/nginx-location.conf.example)
-
-Model defaults come from the worker profile or its environment. The tenant worker serves both Web and A2A, so those requests use the same configured model and tenant data. Application-specific routes use the service overlays configured for the worker.
-
-If you use the account administration endpoint, configure `adminSecret`. Authorized automation can POST `{action,phone,userId}` to `/__gw/internal/account`. The actions are `provision`, `revoke`, `enable`, `disable`, and `rotate`. Rotation also takes `previousUserId`. Changing a password in the account service takes effect on the next login. To end existing browser sessions immediately, use revocation.
+Configure model defaults in the worker profile or its environment. For account administration, configure `adminSecret` before using `POST /__gw/internal/account` for provisioning, revocation, enablement, disablement, or UUID rotation. Password changes take effect on the next login. Revoke existing sessions if a password change also requires immediate sign-out.
 
 <a id="migration"></a>
 ## Migrate existing workspaces
 
-Create a JSON array of verified `phone` and account-service `userId` pairs and preserve the original Home and workspace directories. The migration profile reads `DSH_MULTIUSER_MIGRATION` with absolute `input`, `legacyRoot`, `stateRoot`, and `workspaceRoot` paths. Use the shared Web service's state and workspace roots. The migration maps `<legacyRoot>/<phone>/workspace` and its original Home.
+Prepare an operator-verified JSON array of mainland China mobile numbers (`phone`) and account-service `userId` values. Preserve the tenant’s original Home at `<legacyRoot>/<phone>` and workspace at `<legacyRoot>/<phone>/workspace`. Set `DSH_MULTIUSER_MIGRATION` to the absolute `input`, `legacyRoot`, `stateRoot`, and `workspaceRoot` paths. Use the shared service's state and workspace roots.
 
-Run the migration overlay with `commit: false` to check the list. Confirm the physical paths, permissions, and history on a copy. Run with `commit: true` after stopping the old writer. Re-run of the same mapping is safe. [Migration overlay](deploy/migration.patch.yml)
+Run the migration overlay with `commit: false` to check the list. Confirm paths, permissions, and history using a copy. Run with `commit: true` after stopping the old writer. Re-running the same mapping is safe. [Migration overlay](deploy/migration.patch.yml)
 
 <a id="discover"></a>
 ## Find it in plugin indexes
 
-The root package declares a DSH bundle, and the repository carries its browser entry. On a host with **Custom plugin indexes**, open **Plugins → Discover → Add index source** and use the repository's published raw index URL. Its entries pin a specific Git commit. [Project index](https://raw.githubusercontent.com/qinqinglin/dsh-multiuser-system/main/market/index.json) · [DSH plugin index guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.md)
-
-The public repository uses the `dsh-plugin` topic for community discovery. A catalog listing follows the catalog's own discovery and review rules. The bundle requires the host capabilities listed above. [Community Registry inclusion rules](https://plugin.dshdesk.com/policy)
+On a host with **Custom plugin indexes**, open **Plugins → Discover → Add index source**, then paste the project's raw index URL. The index pins a public Git commit. The repository's `dsh-plugin` topic makes it eligible for community discovery. [Project index](https://raw.githubusercontent.com/qinqinglin/dsh-multiuser-system/main/market/index.json) · [DSH plugin index guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.md) · [Community inclusion rules](https://plugin.dshdesk.com/policy)
 
 <a id="verify"></a>
 ## Build and verify
@@ -114,6 +155,4 @@ npm test
 npm pack
 ```
 
-The focused tests cover authentication call counts, account mapping, browser sessions, A2A routing, and migration. The Harness smoke test starts an actual Web profile with an account service fixture and can exercise sign-in, registration, and directory creation in a headless browser. Rebuild and commit `src/browser/client.js` whenever the browser code changes so installs pinned to Git commits can load it. [Unit and integration tests](tests/multiuser.test.mjs) · [Browser smoke test](tests/harness-smoke.mjs)
-
-The bundle routes a subset of the existing A2A HTTP APIs by `user_phone`. Standard A2A JSON-RPC, legacy embed tickets, and external `user_id` selection need a separate integration. Validate authentication, model access, and OS-level worker isolation in the target production environment.
+The bundle tests cover account service call counts, tenant mappings, browser sessions, request dispatch, and migration. The Harness smoke test uses a local account service fixture to exercise registration, login, and directory creation. Rebuild and commit `src/browser/client.js` when browser code changes so commit-pinned installs can load it. Validate authentication, model access, and worker isolation in the target production environment. [Bundle tests](tests/multiuser.test.mjs) · [Harness smoke test](tests/harness-smoke.mjs)
