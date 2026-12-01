@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "title": {
+    "en": "DSH Multi-User System",
+    "zh": "DSH 多用户系统"
+  },
+  "plugins": [
+    {
+      "name": "dsh-multiuser-system",
+      "title": {
+        "en": "DSH Multi-User System",
+        "zh": "DSH 多用户系统"
+      },
+      "description": {
+        "en": "Production-derived multi-user Web bundle with delegated authentication and private tenant workspaces",
+        "zh": "面向生产的多用户登录、私有工作区和按租户运行"
+      },
+      "homepage": "https://github.com/qinqinglin/dsh-multiuser-system#readme",
+      "repository": {
+        "url": "https://github.com/qinqinglin/dsh-multiuser-system"
+      },
+      "metadata": {
+        "keywords": [
+          "dsh-plugin",
+          "deepseek-harness",
+          "multi-user",
+          "workspaces",
+          "authentication",
+          "production"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.6",
+          "publishTimestamp": 1796116164,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/qinqinglin/dsh-multiuser-system",
+            "commit": "ea5dff6f89ef1c53fe7ab2ef2c4a7341fd7d8e69"
+          },
+          "engines": {
+            "dsh": "0.2.1-rc.3"
+          }
+        }
+      ]
+    }
+  ]
+}
