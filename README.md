@@ -1,17 +1,31 @@
 # DSH Multi-User System
 
-**Built from a real production deployment for day-to-day use of shared DSH Web.**
+**Multi-user support for teams extending DeepSeek Harness Web, built from a real production deployment.**
 
 **English** · [简体中文](README.zh.md)
 
 ## Summary
 
-Teams share one Web address while each person signs in with their existing account and works in a private `workspace`. The bundle validates sign-in through the existing account service, provisions a default workspace after successful registration, and starts each tenant's Web worker on demand. Existing users keep their recorded workspace and Home during migration.
+Add one shared Web entry point to a custom DeepSeek Harness build. Users can sign in with existing accounts, register when enabled, and work in their own `workspace`. The same entry point can route supported A2A requests to an existing tenant.
+
+<a id="comparison"></a>
+## Why use it for a custom build?
+
+This comparison uses a sample of public DeepSeek Harness projects on GitHub and focuses on what each approach handles in a deployment.
+
+| Approach | What it covers | What this bundle offers |
+| --- | --- | --- |
+| Web sign-in and registration extension | Adds account forms to the Web UI and can delegate credential checks to an existing service. | After successful verification, the bundle issues a browser session and opens or provisions the tenant workspace. The account service continues to own passwords. |
+| Workspace and session filtering in a shared instance | Uses directory mappings and session filters to organize access for users sharing one runtime. | Each tenant gets an on-demand Web worker with its own workspace and `DSH_HOME`. The worker profile limits the workspace picker and registration to that root. |
+| Separate multi-instance gateway | Runs a dedicated entry service that routes requests to per-user DSH instances. | The Web profile bundle handles sign-in and dispatch and reaches workers through private IPC. The migration overlay can register existing workspaces and Homes at their original paths. |
+
+The production setup uses the existing account service, a compatible Web build with request dispatch and private IPC, and a launcher that enforces process and filesystem isolation. [Deployment requirements](#deploy) · [Migration steps](#migration)
 
 ![Multi-user sign-in form with account and password fields](docs/images/sign-in.jpg)
 
 ## Contents
 
+- [Why use it for a custom build?](#comparison)
 - [Install from npm](#install)
 - [Sign-in and registration](#accounts)
 - [Private workspaces](#workspace)
