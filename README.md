@@ -11,13 +11,18 @@ Add one shared Web entry point to a custom DeepSeek Harness build. Users can sig
 <a id="comparison"></a>
 ## Why use it for a custom build?
 
-This comparison uses a sample of public DeepSeek Harness projects on GitHub and focuses on what each approach handles in a deployment.
+The comparison uses three public GitHub implementations as anonymous samples. Each cell describes a documented feature. An em dash indicates that the sample’s public documentation does not establish coverage.
 
-| Approach | What it covers | What this bundle offers |
-| --- | --- | --- |
-| Web sign-in and registration extension | Adds account forms to the Web UI and can delegate credential checks to an existing service. | After successful verification, the bundle issues a browser session and opens or provisions the tenant workspace. The account service continues to own passwords. |
-| Workspace and session filtering in a shared instance | Uses directory mappings and session filters to organize access for users sharing one runtime. | Each tenant gets an on-demand Web worker with its own workspace and `DSH_HOME`. The worker profile limits the workspace picker and registration to that root. |
-| Separate multi-instance gateway | Runs a dedicated entry service that routes requests to per-user DSH instances. | The Web profile bundle handles sign-in and dispatch and reaches workers through private IPC. The migration overlay can register existing workspaces and Homes at their original paths. |
+| Capability | Sign-in extension sample | Project-based sample | Standalone gateway sample | **This bundle** |
+| --- | --- | --- | --- | --- |
+| Sign-in and registration | Sign-in and registration forms, with a demo account store or an external authentication API | Administrators create accounts per project. Users sign in with a project account. | Web sign-in portal with operator-provisioned accounts | The existing account service handles sign-in and optional self-service registration. Successful registration provisions a workspace. |
+| Workspaces and files | — | Per-user folders link to project files. Administrators can refresh those links. | A private Home per user, with a browser drawer for uploads and downloads | A private default `workspace` per account. Users can create and register project folders inside it from the browser. |
+| Sessions and worker isolation | The browser retains a session token across reloads. | One instance filters visible sessions by working directory and pins normal users to workspace-write mode. | Separate DSH instances run under separate OS accounts. | Requests reach on-demand tenant workers through private IPC. Each worker has its own `DSH_HOME` and workspace. |
+| Account and tenant administration | Lists or removes accounts and toggles registration in demo mode. | Project and user management, account disabling, and directory binding | Command-line account creation, password changes, and removal. Per-user API keys. | Administrative API for provisioning, session revocation, account enablement and disablement, and UUID rotation |
+| Deployment and existing data | Installs as a Web profile bundle. | Installs as a Web profile bundle and can bind existing project directories. | Runs a separate gateway service with configurable user directories and instance ports. | Installs into a compatible Web profile from npm. The migration overlay keeps existing users’ workspace and Home paths. |
+| A2A routing to Web tenants | — | — | — | Authorized `user_phone` requests reach the same provisioned tenant worker as the Web UI. |
+
+**For a production cutover**, existing users keep their accounts and return to their previous workspaces. Authorized backend requests can reach the same tenants through A2A after the switch.
 
 The production setup uses the existing account service, a compatible Web build with request dispatch and private IPC, and a launcher that enforces process and filesystem isolation. [Deployment requirements](#deploy) · [Migration steps](#migration)
 
