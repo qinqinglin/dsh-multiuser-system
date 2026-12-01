@@ -1,0 +1,40 @@
+- id: webserver
+  config:
+    host: "127.0.0.1"
+    port: 0
+    socketPath: !!js "(() => { if (!process.env.DSH_MULTIUSER_SOCKET) throw new Error('worker IPC path is required'); return process.env.DSH_MULTIUSER_SOCKET })()"
+- id: web-runtime
+  config:
+    openBrowser: false
+    printUrl: true
+    surfaceContext: false
+- id: hmr
+  disabled: true
+- id: plugin-manager
+  disabled: true
+- id: tool-plugin-manager
+  disabled: true
+- id: ui-plugin-manager
+  disabled: true
+- id: ui-settings-plugin-inventory
+  disabled: true
+- id: ui-settings-plugins
+  disabled: true
+- id: account-controller
+  disabled: true
+- id: ui-settings-account
+  disabled: true
+- id: ui-open-in-app
+  disabled: true
+- id: open-in-app
+  disabled: true
+- id: directory-picker
+  disabled: true
+- insert:
+    - id: directory-picker-browse
+      name: '@deepseek-ai/dsh-host-directory-picker-browse'
+      config:
+        rootDirectory: !!js "(() => { if (!process.env.DSH_MULTIUSER_WORKSPACE) throw new Error('tenant workspace path is required'); return process.env.DSH_MULTIUSER_WORKSPACE })()"
+- id: workspace-controller
+  config:
+    workspaceRoot: !!js "(() => { if (!process.env.DSH_MULTIUSER_WORKSPACE) throw new Error('tenant workspace path is required'); return process.env.DSH_MULTIUSER_WORKSPACE })()"

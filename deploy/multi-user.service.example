@@ -1,0 +1,16 @@
+[Unit]
+Description=DSH multi-user Web
+After=network-online.target
+
+[Service]
+User=dsh-harness
+Group=dsh-harness
+UMask=0077
+EnvironmentFile=/etc/dsh-harness/multiuser.env
+ExecStart=/opt/dsh-harness/current/bin/dsh --profile multi-user-prod --host 127.0.0.1 --port 33080 --no-open
+Restart=on-failure
+TimeoutStopSec=30s
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

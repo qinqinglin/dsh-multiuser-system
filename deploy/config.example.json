@@ -1,0 +1,19 @@
+{
+  "stateRoot": "/var/lib/dsh-multiuser",
+  "workspaceRoot": "/srv/workspaces",
+  "publicOrigin": "https://harness.example.com",
+  "authOrigin": "https://accounts.example.com",
+  "authClient": "dsh-web",
+  "authSecret": "replace-with-production-service-credential",
+  "workerIsolation": "external",
+  "worker": {
+    "command": "/usr/local/libexec/dsh-tenant",
+    "args": [],
+    "env": {}
+  },
+  "workerRoutes": [],
+  "workerIdleMs": 0,
+  "maxWorkers": 24,
+  "registerEnabled": true,
+  "a2aClients": {}
+}

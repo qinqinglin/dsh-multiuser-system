@@ -1,0 +1,64 @@
+{
+  "name": "dsh-multiuser-system",
+  "version": "0.1.6",
+  "description": "Production-derived multi-user Web bundle with delegated authentication and private tenant workspaces",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "multi-user",
+    "workspaces",
+    "authentication",
+    "production"
+  ],
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./client": "./src/browser/client.js",
+    "./package.json": "./package.json",
+    "./migration": "./src/migration.mjs"
+  },
+  "files": [
+    "src/*.mjs",
+    "src/browser/client.js",
+    "src/web.patch.yml",
+    "deploy",
+    "README.md",
+    "README.zh.md",
+    "docs/images",
+    "src/podman-worker.sh"
+  ],
+  "engines": {
+    "node": ">=24.0.0",
+    "dsh": "0.2.1-rc.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./src/web.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/qinqinglin/dsh-multiuser-system.git"
+  },
+  "homepage": "https://github.com/qinqinglin/dsh-multiuser-system#readme"
+}

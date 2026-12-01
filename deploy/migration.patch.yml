@@ -1,0 +1,6 @@
+- id: web-runtime
+  config: { openBrowser: false, printUrl: false }
+- insert:
+    - id: multiuser-migration
+      name: ../src/migration.mjs
+      config: !!js JSON.parse(process.env.DSH_MULTIUSER_MIGRATION)
