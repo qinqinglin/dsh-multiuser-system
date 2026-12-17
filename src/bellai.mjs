@@ -24,6 +24,7 @@ export class BellAi {
       throw new AuthError(502, 'bell_unavailable')
     }
     if (!response.ok) {
+      if (operation === 'phone-login' && response.status === 401) throw new AuthError(401, 'unauthenticated')
       if (data?.detail === '服务身份认证失败') throw new AuthError(502, 'bell_unavailable')
       if (operation === 'login' && [400, 401, 422].includes(response.status)) {
         throw new AuthError(401, 'bad_credentials')
@@ -36,10 +37,10 @@ export class BellAi {
     }
     const user = data?.user
     if (!isUuid(user?.id) || typeof user?.phone !== 'string' || user?.status !== 'active'
-      || (operation === 'login' && data.authenticated !== true)
+      || (['login', 'phone-login'].includes(operation) && data.authenticated !== true)
       || (operation === 'register' && response.status !== 201)) {
       throw new AuthError(502, 'identity_invalid')
     }
-    return { user, previousId: data.previousUserId }
+    return { user, previousId: data.previousUserId, registered: data.registered === true }
   }
 }

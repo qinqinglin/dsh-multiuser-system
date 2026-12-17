@@ -13,3 +13,12 @@ export function workspaceDirectoryName(account) {
   if (portable && !device) return account
   return '~' + createHash('sha256').update(account).digest('hex')
 }
+
+/** Derive the same owner and UUID as the standalone A2A external identity resolver. */
+export function externalAccount(client, id) {
+  if (typeof id !== 'string' || id.length === 0 || id.length > 256
+    || id.trim() !== id || /[\x00-\x1f\x7f]/u.test(id)) return undefined
+  const phone = 'external:' + createHash('sha256').update(JSON.stringify([client, id])).digest('hex')
+  const hex = createHash('sha256').update(phone).digest('hex')
+  return { phone, id: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}` }
+}

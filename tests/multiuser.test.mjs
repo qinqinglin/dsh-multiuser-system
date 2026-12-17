@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { apply } from '../src/index.mjs'
+import { resolveConfig } from '../src/config.mjs'
+import { createTenantProvider } from '../src/shared-tenant.mjs'
+import { tenantSettings } from '../src/shared-settings.mjs'
 import { apply as migrate } from '../src/migration.mjs'
 import { TenantStore, legacySessionVersionColumn } from '../src/store.mjs'
 import { tenantUserHeader } from '../src/runtime.mjs'
@@ -20,6 +23,46 @@ function service(handler) {
     close: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections() }),
   }))
 }
+
+test('public single-process Web requires local HTTPS forwarding while worker mode still requires an isolated launcher', async () => {
+  const publicOrigin = 'https://harness.example.test:8443'
+  const input = {
+    runtimeMode: 'single-process', publicOrigin, allowUnconfined: true,
+    stateRoot: tmpdir(), workspaceRoot: tmpdir(),
+    authOrigin: 'https://accounts.example.test', authClient: 'test',
+    authSecret: 'test-only-auth-service-credential',
+  }
+  const config = resolveConfig(input)
+  assert.equal(config.proxiedHttps, true)
+  assert.equal(config.worker.command, undefined)
+  assert.equal(resolveConfig({ ...input, publicOrigin: 'http://127.0.0.1' }).proxiedHttps, false)
+  assert.throws(() => resolveConfig({ ...input, publicOrigin: 'http://harness.example.test' }), /requires HTTPS/)
+  assert.throws(() => resolveConfig({ ...input, runtimeMode: 'worker' }), /unconfined workers/)
+  assert.throws(() => resolveConfig({ ...input, runtimeMode: 'worker', allowUnconfined: false,
+    worker: { command: process.execPath } }), /production requires an absolute isolation launcher/)
+  await assert.rejects(createTenantProvider({ get: () => ({ host: '192.0.2.1' }) }, config), /loopback HTTP/)
+  await assert.rejects(createTenantProvider({ get: () => ({ host: '127.0.0.1', tls: {} }) }, config), /loopback HTTP/)
+})
+
+test('deployment-managed models leave saved tenant model settings available to local HTTP', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-model-settings-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const path = join(directory, 'settings.json')
+  const settings = JSON.stringify({
+    'llm-pi-ai': { providers: { personal: { baseURL: 'https://model.example.test' } } },
+    'agent-default-model': { provider: 'personal', model: 'personal-model' },
+  })
+  await writeFile(path, settings)
+  const defaults = { 'llm-pi-ai': { providers: {} }, 'agent-default-model': { provider: 'bellai', model: 'shared-model' } }
+  const proxied = await tenantSettings(directory, [], defaults, { managedModels: true })
+  assert.deepEqual(proxied.compose(), [])
+  assert.equal(proxied.read('llm-pi-ai'), undefined)
+  await assert.rejects(proxied.write(undefined, 'llm-pi-ai', {}), /managed by the deployment/)
+  assert.equal(await readFile(path, 'utf8'), settings)
+  const local = await tenantSettings(directory, [], defaults, { managedModels: false })
+  assert.equal(local.compose()[0].config.providers.personal.baseURL, 'https://model.example.test')
+  assert.equal(local.compose()[1].config.provider, 'personal')
+})
 
 function mockAuth() {
   const people = new Map()
@@ -201,6 +244,78 @@ test('phone and username sign-in use one authentication call and separate tenant
   assert.equal(revoke.status, 200)
   assert.equal((await get('/__gw/status', usernameToken)).status, 401)
   assert.equal((await get('/__gw/status', tokenAfter)).status, 200)
+})
+
+test('account layout opens an intact old Home on sign-in and creates new accounts beside it', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-multiuser-account-layout-'))
+  const workspaceRoot = join(root, 'users')
+  const stateRoot = join(root, 'state')
+  const phone = '13800000008'
+  const fresh = '13900000008'
+  const partial = '13700000008'
+  const password = 'fixture-password'
+  const oldHome = join(workspaceRoot, phone)
+  const oldWorkspace = join(oldHome, 'workspace')
+  await mkdir(oldWorkspace, { recursive: true })
+  await mkdir(join(oldHome, 'sessions'))
+  await writeFile(join(oldHome, 'sessions', 'original.jsonl'), 'old history')
+  await writeFile(join(oldWorkspace, 'shared-name.txt'), 'old workspace')
+  await mkdir(join(workspaceRoot, partial))
+  const mock = mockAuth()
+  for (const account of [phone, partial]) {
+    mock.people.set(account, { id: randomUUID(), phone: account, status: 'active', password })
+  }
+  const authService = await mock.ready
+  let dispatch
+  let dispose
+  const web = await service((req, res) => dispatch.http(req, res, () => res.end('index')))
+  t.after(async () => {
+    await dispose?.()
+    await web.close()
+    await authService.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  apply({
+    effect(run) { dispose = run() },
+    logger: { warn() {} },
+    webServer: { registerDispatch(value) { dispatch = value; return () => {} } },
+  }, {
+    allowUnconfined: true, publicOrigin: web.origin, authOrigin: authService.origin,
+    authClient: 'harness-test', authSecret: 'local-authService-fixture-password-for-test',
+    worker: { command: process.execPath, args: [fileURLToPath(new URL('./worker.mjs', import.meta.url))] },
+    stateRoot, workspaceRoot, workspaceLayout: 'account',
+  })
+  const csrf = await fetch(web.origin + '/__gw/csrf')
+  const csrfCookie = cookie(csrf, 'dsh-multiuser-csrf')
+  const token = (await csrf.json()).token
+  const send = (operation, username) => fetch(web.origin + '/__gw/' + operation, {
+    method: 'POST', headers: { origin: web.origin, 'content-type': 'application/json', cookie: csrfCookie },
+    body: JSON.stringify({ username, password, csrf: token }),
+  })
+  const collision = await send('register', ' ' + phone + ' ')
+  assert.equal(collision.status, 409)
+  assert.equal((await collision.json()).code, 'account_directory_conflict')
+  assert.equal(mock.counts.get('register'), undefined)
+  const login = await send('login', ' ' + phone + ' ')
+  assert.equal(login.status, 200)
+  const original = await fetch(web.origin + '/api/file', { headers: { cookie: cookie(login, 'dsh-multiuser') } })
+  assert.equal((await original.json()).file, 'old workspace')
+  assert.equal((await send('register', fresh)).status, 201)
+  const missing = await send('login', partial)
+  assert.equal(missing.status, 503)
+  assert.equal((await missing.json()).code, 'workspace_unavailable')
+  assert.deepEqual(await readdir(join(workspaceRoot, partial)), [])
+  const store = new TenantStore(stateRoot, workspaceRoot, { workspaceLayout: 'account' })
+  try {
+    assert.equal(store.byPhone(phone).home, join(store.workspaces, phone))
+    assert.equal(await readFile(join(store.byPhone(phone).home, 'sessions', 'original.jsonl'), 'utf8'), 'old history')
+    const tenant = store.byPhone(fresh)
+    assert.equal(tenant.home, join(store.workspaces, fresh))
+    assert.equal(tenant.workspace, join(tenant.home, 'workspace'))
+    assert.equal((await readdir(stateRoot)).includes('homes'), false)
+  } finally { store.close() }
+  mock.people.get(phone).id = randomUUID()
+  assert.equal((await send('login', phone)).status, 409)
 })
 
 test('verified legacy workspace is dry-run first and is imported idempotently', async t => {

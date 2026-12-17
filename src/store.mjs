@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { mkdirSync, lstatSync, realpathSync } from 'node:fs'
+import { mkdirSync, lstatSync, realpathSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isPhone, workspaceDirectoryName } from './account.mjs'
@@ -13,8 +13,8 @@ export const ticket = () => randomBytes(32).toString('base64url')
 export const isTicket = value => typeof value === 'string' && /^[\w-]{43}$/u.test(value)
 
 export class AuthError extends Error {
-  constructor(status, code) {
-    super(code)
+  constructor(status, code, options) {
+    super(code, options)
     this.status = status
     this.code = code
   }
@@ -27,12 +27,27 @@ function directory(path) {
   return realpathSync(path)
 }
 
+/** Inspect an account directory without following links or creating it. */
+function accountDirectory(path) {
+  try {
+    const stat = lstatSync(path, { throwIfNoEntry: false })
+    if (!stat || (stat.isDirectory() && realpathSync(path) === path)) return stat
+    throw new AuthError(503, 'workspace_unavailable')
+  } catch (error) {
+    if (error instanceof AuthError) throw error
+    throw new AuthError(503, 'workspace_unavailable', { cause: error })
+  }
+}
+
 /** Owns local identity bindings and revocable browser tickets. */
 export class TenantStore {
-  constructor(stateRoot, workspaceRoot) {
+  constructor(stateRoot, workspaceRoot, { workspaceLayout = 'split', legacyUnixUserPrefix } = {}) {
     this.workspaces = directory(workspaceRoot)
-    this.homes = directory(join(directory(stateRoot), 'homes'))
-    this.db = new DatabaseSync(join(realpathSync(stateRoot), 'tenants.sqlite'))
+    const state = directory(stateRoot)
+    this.accountLayout = workspaceLayout === 'account'
+    this.legacyUnixUserPrefix = legacyUnixUserPrefix
+    this.homes = this.accountLayout ? this.workspaces : directory(join(state, 'homes'))
+    this.db = new DatabaseSync(join(state, 'tenants.sqlite'))
     try {
       this.db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; BEGIN IMMEDIATE;')
       const { user_version: version } = this.db.prepare('PRAGMA user_version').get()
@@ -54,25 +69,78 @@ export class TenantStore {
 
   close() { this.db.close() }
   byPhone(phone) { return this.db.prepare('SELECT * FROM tenants WHERE phone=?').get(phone) }
+  byBellId(id) { return this.db.prepare('SELECT * FROM tenants WHERE bell_id=?').get(id.toLowerCase()) }
 
-  ensure(identity) {
+  /** Reject registration for an account with an existing directory or a legacy Linux user. */
+  checkRegistration(account) {
+    if (!this.accountLayout) return
+    const home = join(this.workspaces, workspaceDirectoryName(account))
+    if (accountDirectory(home) || this.legacyUid(account, home) !== undefined) {
+      throw new AuthError(409, 'account_directory_conflict')
+    }
+  }
+
+  /** Resolve the UID of the existing local Linux account with this exact Home. */
+  legacyUid(account, home) {
+    if (this.legacyUnixUserPrefix === undefined || !isPhone(account)) return undefined
+    const user = this.legacyUnixUserPrefix + account
+    try {
+      for (const line of readFileSync('/etc/passwd', 'utf8').split('\n')) {
+        const [name, , uid, , , path] = line.split(':')
+        if (name !== user) continue
+        if (path !== home || !/^\d+$/u.test(uid) || Number(uid) === 0) {
+          throw new AuthError(409, 'account_directory_conflict')
+        }
+        return Number(uid)
+      }
+    } catch (error) {
+      if (error instanceof AuthError) throw error
+      throw new AuthError(503, 'workspace_unavailable', { cause: error })
+    }
+  }
+
+  /** Attach a verified old phone to its intact directory before allocating a new Home. */
+  adoptAccountHome(account, id, home, registering) {
+    if (registering) this.checkRegistration(account)
+    const existing = accountDirectory(home)
+    const uid = this.legacyUid(account, home)
+    if (!existing) {
+      if (uid !== undefined) throw new AuthError(503, 'workspace_unavailable')
+      return
+    }
+    if (!isPhone(account) || (this.legacyUnixUserPrefix !== undefined && (uid === undefined || existing.uid !== uid))) {
+      throw new AuthError(409, 'account_directory_conflict')
+    }
+    const workspace = join(home, 'workspace')
+    const workspaceStat = accountDirectory(workspace)
+    if (!workspaceStat || (uid !== undefined && workspaceStat.uid !== uid)) {
+      throw new AuthError(503, 'workspace_unavailable')
+    }
+    this.db.prepare('INSERT INTO tenants(id,phone,bell_id,workspace,home) VALUES(?,?,?,?,?) ON CONFLICT(phone) DO NOTHING')
+      .run(randomUUID(), account, id, workspace, home)
+  }
+
+  ensure(identity, { registering = false } = {}) {
     if (typeof identity.phone !== 'string' || !isUuid(identity.id)) throw new AuthError(502, 'identity_invalid')
     const id = identity.id.toLowerCase()
+    const workspaceParent = join(this.workspaces, workspaceDirectoryName(identity.phone))
+    if (this.accountLayout && !this.byPhone(identity.phone)) {
+      this.adoptAccountHome(identity.phone, id, workspaceParent, registering)
+    }
     this.db.prepare('INSERT INTO tenants(id,phone,bell_id) VALUES(?,?,?) ON CONFLICT(phone) DO NOTHING')
       .run(randomUUID(), identity.phone, id)
     const record = this.byPhone(identity.phone)
     if (record.bell_id !== id) throw new AuthError(409, 'identity_conflict')
     if (record.blocked) throw new AuthError(403, 'account_disabled')
     if (record.workspace !== null) {
-      if (realpathSync(record.workspace) !== record.workspace || realpathSync(record.home) !== record.home) {
+      if (!accountDirectory(record.workspace) || !accountDirectory(record.home)) {
         throw new AuthError(503, 'workspace_unavailable')
       }
       return record
     }
-    const workspaceParent = join(this.workspaces, workspaceDirectoryName(record.phone))
     if (directory(workspaceParent) !== workspaceParent) throw new AuthError(503, 'workspace_unavailable')
     const workspace = join(workspaceParent, 'workspace')
-    const home = join(this.homes, record.id)
+    const home = this.accountLayout ? workspaceParent : join(this.homes, record.id)
     if (directory(workspace) !== workspace || directory(home) !== home) {
       throw new AuthError(503, 'workspace_unavailable')
     }

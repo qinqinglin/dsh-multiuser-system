@@ -1,13 +1,15 @@
 .stage {
+  --login-unit: clamp(0.78px, 0.052083333vw, 1.25px);
+  --stage-inset: calc(16 * var(--login-unit));
   display: flex;
   align-items: stretch;
   width: 100%;
   min-height: 100%;
-  padding: 16px;
-  gap: clamp(32px, 4vw, 88px);
+  padding: var(--stage-inset);
   overflow: auto;
   box-sizing: border-box;
   background: #fff;
+  color-scheme: light;
 }
 
 .expiredStage {
@@ -29,9 +31,9 @@
 .hero {
   flex: none;
   align-self: center;
-  width: min(45vw, calc((100vh - 32px) * 0.7421875));
-  max-height: calc(100vh - 32px);
-  aspect-ratio: 760 / 1024;
+  width: min(42vw, calc((100dvh - 2 * var(--stage-inset)) * 768 / 1040));
+  max-height: calc(100dvh - 2 * var(--stage-inset));
+  aspect-ratio: 768 / 1040;
   object-fit: contain;
 }
 
@@ -39,8 +41,10 @@
   display: flex;
   flex: 1;
   min-width: 0;
-  align-items: center;
+  align-items: safe center;
   justify-content: center;
+  padding: calc(28 * var(--login-unit)) 0 0 calc(24 * var(--login-unit));
+  box-sizing: border-box;
 }
 
 .card {
@@ -50,53 +54,67 @@
   box-sizing: border-box;
 }
 
+.authPane .card {
+  width: min(calc(484 * var(--login-unit)), 100%);
+  padding: calc(60 * var(--login-unit)) calc(80 * var(--login-unit)) calc(72 * var(--login-unit));
+  border: 1px solid #ebedf1;
+  border-radius: calc(16 * var(--login-unit));
+  background: #fff;
+  box-shadow:
+    calc(-10 * var(--login-unit)) calc(12 * var(--login-unit)) calc(34 * var(--login-unit)) rgb(122 173 255 / 13%),
+    calc(12 * var(--login-unit)) calc(12 * var(--login-unit)) calc(34 * var(--login-unit)) rgb(113 221 203 / 13%),
+    calc(12 * var(--login-unit)) calc(-5 * var(--login-unit)) calc(34 * var(--login-unit)) rgb(246 193 113 / 12%);
+}
+
 .titleRow {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 32px;
+  align-items: flex-start;
+  gap: calc(6 * var(--login-unit));
+  margin-bottom: calc(42 * var(--login-unit));
 }
 
 .title {
   margin: 0;
-  font-size: 20px;
-  line-height: 28px;
+  font-size: max(16px, calc(22 * var(--login-unit, 1px)));
+  line-height: calc(28 * var(--login-unit, 1px));
   font-weight: 500;
   color: #282c34;
 }
 
 .sparkle {
-  width: 20px;
-  height: 20px;
+  flex: none;
+  width: calc(20 * var(--login-unit));
+  height: calc(20 * var(--login-unit));
+  margin-top: calc(-4 * var(--login-unit));
 }
 
 .form {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: calc(20 * var(--login-unit));
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: calc(8 * var(--login-unit));
 }
 
 .label {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: max(12px, calc(14 * var(--login-unit)));
+  line-height: calc(20 * var(--login-unit));
   color: #5b606a;
 }
 
 .input {
   display: flex;
   width: 100%;
-  height: 42px;
-  padding: 0 14px;
+  height: calc(42 * var(--login-unit));
+  padding: 0 calc(16 * var(--login-unit));
   border-color: transparent;
-  border-radius: 8px;
+  border-radius: calc(8 * var(--login-unit));
   box-sizing: border-box;
-  background: #f6f7f9;
+  background: #f5f5f7;
 }
 
 .input:focus-within {
@@ -106,20 +124,20 @@
 }
 
 .input input {
-  font-size: 14px;
+  font-size: max(12px, calc(14 * var(--login-unit)));
   color: #282c34;
 }
 
 .input input::placeholder {
-  color: #b7bbc3;
+  color: #737780;
 }
 
 .remember {
   display: flex;
   width: fit-content;
   align-items: center;
-  gap: 7px;
-  margin-top: -4px;
+  gap: calc(8 * var(--login-unit));
+  margin-top: calc(-4 * var(--login-unit));
   font-size: 12px;
   line-height: 18px;
   color: #6f747d;
@@ -127,8 +145,8 @@
 }
 
 .checkbox {
-  width: 14px;
-  height: 14px;
+  width: calc(14 * var(--login-unit));
+  height: calc(14 * var(--login-unit));
   margin: 0;
   accent-color: #367bf5;
 }
@@ -144,14 +162,28 @@
   color: #fff;
 }
 
+.form .submit {
+  height: calc(42 * var(--login-unit));
+  margin-top: calc(24 * var(--login-unit));
+  border-radius: calc(8 * var(--login-unit));
+  background: #2d75ff;
+  font-size: max(12px, calc(14 * var(--login-unit)));
+}
+
+.form .submit:disabled {
+  opacity: 1;
+  background: #407bea;
+  color: #fff;
+}
+
 .submit:hover:not(:disabled) {
   background: #246be6;
 }
 
 .accountPrompt {
-  margin: 26px 0 0;
-  font-size: 12px;
-  line-height: 18px;
+  margin: calc(46 * var(--login-unit)) 0 0;
+  font-size: max(12px, calc(14 * var(--login-unit)));
+  line-height: calc(18 * var(--login-unit));
   color: #7b8089;
   text-align: center;
 }
@@ -185,6 +217,7 @@
 
 @media (max-width: 900px) {
   .stage {
+    --login-unit: 1px;
     justify-content: center;
     padding: 32px 24px;
   }
@@ -195,14 +228,40 @@
 
   .authPane {
     flex: none;
-    width: min(420px, 100%);
+    width: min(484px, 100%);
+    padding: 0;
+  }
+
+  .authPane .card {
+    padding: 36px clamp(24px, 7vw, 56px);
+  }
+
+  .titleRow {
+    margin-bottom: 30px;
+  }
+
+  .input,
+  .form .submit {
+    height: 44px;
+  }
+
+  .input input {
+    font-size: 16px;
+  }
+
+  .form .submit {
+    margin-top: 12px;
+  }
+
+  .accountPrompt {
+    margin-top: 28px;
   }
 }
 
 @media (max-height: 620px) {
   .authPane {
     align-items: flex-start;
-    padding: 40px 0;
+    padding-block: 24px;
     box-sizing: border-box;
   }
 }

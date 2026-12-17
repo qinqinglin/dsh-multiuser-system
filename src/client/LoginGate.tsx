@@ -22,6 +22,8 @@ const failures: Readonly<Record<string, LoginGateKey>> = {
   account_disabled: 'accountDisabled',
   registration_disabled: 'registrationDisabled',
   account_created_workspace_pending: 'workspacePending',
+  account_directory_conflict: 'accountDirectoryConflict',
+  workspace_unavailable: 'workspaceUnavailable',
   invalid_registration: 'invalidRegistration',
   rate_limited: 'retryLater',
   account_busy: 'retryLater',
@@ -154,7 +156,7 @@ export function LoginGate({
     void registerWithGateway(account, password).then((result) => {
       setSubmitting(false)
       if (!result.ok) {
-        actions.setError(result.status === 409 ? t('accountTaken') : t(failures[result.code ?? ''] ?? 'registerFailed'))
+        actions.setError(t(failures[result.code ?? ''] ?? (result.status === 409 ? 'accountTaken' : 'registerFailed')))
         return
       }
       enterAppAfterLogin()

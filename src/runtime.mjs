@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { pipeline } from 'node:stream/promises'
 import { AuthError } from './store.mjs'
+import { acceptedJson } from './embed.mjs'
 
 export const tenantUserHeader = 'x-bell-user-id'
 
@@ -200,7 +201,7 @@ export class Runtime {
     await Promise.allSettled([...this.workers.values()].map(record => this.stop(record)))
   }
 
-  async http(req, res, tenant, { body, business = false, valid = () => true } = {}) {
+  async http(req, res, tenant, { body, business = false, valid = () => true, accept } = {}) {
     const { record, release } = await this.acquire(tenant)
     try {
       const cookie = business ? undefined : await this.workerCookie(record)
@@ -210,6 +211,7 @@ export class Runtime {
       headers.host = authority
       headers[tenantUserHeader] = tenant.bell_id
       if (cookie !== undefined) headers.cookie = cookie
+      if (accept) delete headers['accept-encoding']
       if (body !== undefined) headers['content-length'] = String(body.length)
       const upstream = requestWorker(record, { method: req.method, path: req.url, headers })
       const dispose = this.watch(tenant, () => { upstream.destroy(); res.destroy() })
@@ -219,6 +221,21 @@ export class Runtime {
         await new Promise((resolve, reject) => {
           upstream.once('error', reject)
           upstream.once('response', response => {
+            if (accept && response.statusCode === 202) {
+              void (async () => {
+                const chunks = []
+                let size = 0
+                for await (const chunk of response) {
+                  size += chunk.length
+                  if (size > 8192) throw new AuthError(502, 'invalid_a2a_response')
+                  chunks.push(chunk)
+                }
+                const result = acceptedJson(Buffer.concat(chunks), accept)
+                res.writeHead(202, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+                res.end(result)
+              })().then(resolve, reject)
+              return
+            }
             const output = headersFor(response.headers, { response: true })
             output['cache-control'] = 'private, no-store'
             res.writeHead(response.statusCode ?? 502, output)
@@ -230,8 +247,8 @@ export class Runtime {
             req.pipe(upstream)
           }
         })
-      } catch {
-        if (!res.destroyed) throw new AuthError(502, 'worker_unavailable')
+      } catch (error) {
+        if (!res.destroyed) throw error instanceof AuthError ? error : new AuthError(502, 'worker_unavailable')
       } finally {
         req.off('error', abort)
         res.off('close', abort)

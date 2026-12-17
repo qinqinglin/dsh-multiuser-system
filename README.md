@@ -24,7 +24,7 @@ The comparison uses three public GitHub implementations as anonymous samples. Ea
 
 **For a production cutover**, existing users keep their accounts and return to their previous workspaces. Authorized backend requests can reach the same tenants through A2A after the switch.
 
-The production setup uses the existing account service, a compatible Web build with request dispatch and private IPC, and a launcher that enforces process and filesystem isolation. [Deployment requirements](#deploy) · [Migration steps](#migration)
+Production uses the existing account service and a compatible Web build. Choose a shared process behind local Nginx HTTPS or per-tenant processes with an isolation launcher. [Deployment requirements](#deploy) · [Migration steps](#migration)
 
 ![Multi-user sign-in form with account and password fields](docs/images/sign-in.jpg)
 
@@ -44,13 +44,13 @@ The production setup uses the existing account service, a compatible Web build w
 <a id="install"></a>
 ## Install from npm
 
-Use Node.js 24 or later and a DSH Web build compatible with `0.2.1-rc.3` that provides Web request dispatch, private IPC, and workspace root enforcement. Published version `0.1.6` is available through the npm registry. [npm package](https://www.npmjs.com/package/dsh-multiuser-system)
+Use Node.js 24 or later and a compatible DSH Web build with request dispatch and workspace root enforcement. Worker mode also needs private IPC. [npm package](https://www.npmjs.com/package/dsh-multiuser-system)
 
 ```powershell
 dsh plugin --profile web add dsh-multiuser-system
 ```
 
-From a compatible source checkout, run `pnpm dsh plugin --profile web add dsh-multiuser-system`. The profile must already exist. After installation, configure the account service and the worker launcher, then start or restart the Web profile. The same version is also available as a release archive. [GitHub Releases](https://github.com/qinqinglin/dsh-multiuser-system/releases)
+From a compatible source checkout, run `pnpm dsh plugin --profile web add dsh-multiuser-system`. The profile must already exist. After installation, supply the account service credentials and the settings for the chosen runtime mode, then start the Web profile. [GitHub Releases](https://github.com/qinqinglin/dsh-multiuser-system/releases)
 
 <a id="accounts"></a>
 ## Sign-in and registration
@@ -71,7 +71,11 @@ If registration creates the account and workspace provisioning fails, the page r
 
 Every new tenant sees a default directory named `workspace`. For a portable account name such as `alex_7`, its path is `<workspaceRoot>/alex_7/workspace`. If the account cannot be used as a portable directory name, the plugin derives a stable parent directory from the exact account. The SQLite tenant record stores the chosen absolute workspace and Home paths. An existing mapping continues to open those paths.
 
-The workspace contains files and project folders. New tenants receive `<stateRoot>/homes/<tenantId>` as their `DSH_HOME` for Harness state and session history. The plugin generates `tenantId` locally and stores it alongside the account service UUID. The worker starts in the tenant's workspace. Both the folder picker and workspace registration service use that workspace as their root.
+The workspace contains files and project folders. In the default `split` layout, new tenants receive `<stateRoot>/homes/<tenantId>` as their `DSH_HOME` for Harness state and session history. The plugin generates `tenantId` locally and stores it alongside the account service UUID. The worker starts in the tenant's workspace. Both the folder picker and workspace registration service use that workspace as their root.
+
+Set `workspaceLayout` to `account` to use `<workspaceRoot>/<account-directory>` as each tenant's `DSH_HOME` and its `workspace` subdirectory as the default workspace. An existing phone account signs in through the account service before its intact original Home is bound. New accounts create both directories under the same root. Use a trusted workspace root and verify the ownership of any reassigned phone numbers before enabling automatic binding.
+
+For an existing Linux installation with local users named `dsh-<phone>`, set `legacyUnixUserPrefix` to `dsh-`. Automatic binding checks that the account's Home in `/etc/passwd` matches the directory and that the user owns both directories. A recognized legacy account with an unavailable directory reports an error. The shared service needs permission to create new entries and traverse original paths. The tenant launcher needs access under the original Linux identity. Previously stored tenant bindings keep their recorded paths.
 
 Open **Add workspace** to select an existing subdirectory. To add a project from scratch, choose **New folder**, enter its name, select it, and choose **Open**. The host registers the resulting folder as a workspace within the current tenant's root. [Tenant worker configuration](deploy/worker.patch.yml)
 
@@ -93,7 +97,38 @@ flowchart LR
 
 The shared Web process serves the sign-in page before authentication. It dispatches authenticated application requests to the tenant worker through a private socket. The launcher provides process and filesystem isolation in production.
 
+### Single-process Web in a compatible source checkout
+
+Bell Harness loads the `tenant-services` group from `deployments/bell/services.patch.yml` for each single-process tenant. Add each shared business plugin to that group and restart Web to apply the deployment to all tenants. Cordis config expressions can use `ctx.get('tenantDeployment')` for tenant-specific service configuration.
+
+Set `BELLAI_VOICE_TRANSCRIPTION_URL`, `BELLAI_VOICE_TRANSCRIPTION_MODEL`, and `BELLAI_VOICE_TRANSCRIPTION_API_KEY` in the service environment or the Harness home's `.env` to enable shared voice recognition. Use the complete HTTPS `/audio/transcriptions` URL. Existing and new accounts inherit the Custom OpenAI-compatible backend. Voice settings display the endpoint and model as read-only. The host sends each recording to the configured endpoint and keeps the API key on the server.
+
+Set `runtimeMode` to `"single-process"` in the launch configuration. The shared Web process mounts each tenant's own Cordis context on first use. It provides authentication, routing, default workspace registration and preset selection. It uses the existing account mappings and Session data.
+
+After sign-in, application HTTP requests can reach any path registered by the current tenant's runtime, including paths outside `/api/`. Login, shared assets, the BellAI proxy, and A2A retain their dedicated handlers. Tenant requests retain workspace and deployment credential checks. File cards report that native desktop opening is unavailable and remain available for browser preview.
+
+Approved read-only RPCs also accept `GET`. For example, open `/api/session/list` while signed in. For a read that takes parameters, pass the RPC's named argument object as URL-encoded JSON in a single `args` query parameter. The response uses the regular RPC envelope. RPCs that modify state use `POST`.
+
+The dynamic Cordis RPCs available to shared tenants are `inventory` and `syncInspectManifest`. Each tenant reads its own inventory and updates its own inspection manifest. Inventory also accepts `GET`.
+
+With `workspaceLayout: "account"`, conversation file tools can read the account's whole Home, including uploaded files under `attachments/`. Paths and resolved symlink targets must stay in that Home. File writes and the default working directory use `workspace/`. Store shared service credentials outside account Homes.
+
+The checkout supplies exclusive Web dispatch, rooted workspace and directory picking, and the A2A route-mount interface. In this mode A2A chat and history can use the provisioned `user_phone`, or `user_id` for clients in `a2aExternalIdentityClients`.
+
+Code and PTC present the native `run_code` tool. Each call runs TypeScript with erasable type syntax in a fresh QuickJS runtime and can call tools from its current session. Workflow scripts run in the same bounded guest runtime and can call in-process subagents from that tenant. Workspace glob and regular-expression search, workspace instructions and skills, and the tenant job registry use the tenant's services. Background job commands can inspect jobs registered by those services.
+
+The simulation preset sends six load components to the deployment's stress prediction service. Use `DSH_MULTIUSER_SIMULATION_URL` to override the service base URL from the shipped deployment preset. Dynamics loads inline URDF or `.urdf` files through the current workspace, then supports inspection and dynamics and kinematics solves. Set `DYNAMICS_SERVICE_URL` to the dynamics service base URL before `/dynamics`. The application service URL is the fallback. Dynamics model IDs belong to the current tenant runtime. Load the model again after it restarts or evicts an older ID.
+
+Shared Web applies the checkout's platform preset configuration to every account. The deployment controls tool enablement. Shared Web supplies tenant adapters for workspace access, commands and tenant-specific backends. Provision the service endpoints and credentials for the features your deployment uses. Material and topology artifacts live under the account home and their Web routes require the account's login session. Hardware task approval and browser relay follow the device configuration.
+
+On Linux, the shared Web `bash` tool runs native Bash with pipelines and redirection. Install Bubblewrap at `/usr/bin/bwrap` and enable the namespaces it requires. Each command runs in a private network namespace with a reset environment and read-only runtime binaries and libraries. In account layout, Bash can run anywhere in the current tenant's Home and mounts that Home read-write in workspace-write mode or read-only in read-only mode. In split layout, Bash mounts the current workspace as the tenant directory. Both layouts start Bash in the Session's workspace directory by default. Account-mode writes can change application-managed files such as attachments and Session logs. Keep service credentials and host sockets outside the Bash mount. The tool rejects unrestricted access and reports an error if Bubblewrap cannot start. Other platforms use the workspace command adapter.
+
+Parameterized CAD boxes, CAE meshing and static analysis, and drawing and CAD downloads check the current tenant's project IDs. IDs recorded by this plugin survive Web restarts. Projects created outside the plugin still use the originating service's authorization. Keep host runtime management and unrestricted process execution outside the shared tenant configuration.
+
+Workspace tools, commands, uploads, and enabled preset plugins run in the tenant context. Presets requiring other execution environments or business services display the reason for unavailability. The host's unrestricted Shell, plugin installation, and hot reload are deployment operations in this composition.
+
 <a id="a2a"></a>
+
 ## A2A with an external user ID
 
 | Use case | Endpoint to call | User field |
@@ -141,10 +176,23 @@ Set `DSH_MULTIUSER_CONFIG` to a JSON object in the shared Web process environmen
 | --- | --- |
 | `publicOrigin`, `authOrigin` | Browser-facing Web origin and the account-service origin. Use HTTPS for production. Origins contain scheme, host, and optional port. |
 | `authClient`, `authSecret` | Service client ID and key for requests to the account API. |
-| `stateRoot`, `workspaceRoot` | Absolute paths for tenant state, browser sessions, and newly provisioned workspaces. |
+| `stateRoot`, `workspaceRoot` | Absolute paths for tenant state and the workspace root. |
+| `workspaceLayout`, `legacyUnixUserPrefix` | Set `workspaceLayout` to `account` for a shared Home and workspace root. On Linux, `legacyUnixUserPrefix` verifies local legacy ownership. |
 | `worker.command`, `worker.args`, `worker.env` | Worker launcher, named profile arguments, and worker environment such as model defaults. |
 | `workerIsolation`, `registerEnabled` | Production launcher type and self-service registration switch. |
 | `a2aClients` | Map of authorized business client IDs and keys for routing A2A requests to provisioned phone tenants. |
+
+### Single process behind Nginx
+
+Use bundle `0.1.9` or later. Set `runtimeMode` to `single-process` and `publicOrigin` to the public HTTPS origin, including its port when nonstandard. Set the existing account service credentials. Omit the worker settings and `legacyUnixUserPrefix`. [Single-process configuration](deploy/single-process.config.example.json)
+
+Start the Web profile with `--host 127.0.0.1 --port 33080`. Terminate TLS in a local Nginx server using the bundled location example. In Nginx's `http` block, map `$http_upgrade` to `$connection_upgrade` with `default upgrade;` and `'' close;`. Nginx must preserve the public Host and overwrite `X-Forwarded-Proto` and `X-Real-IP`. The plugin checks the loopback peer and HTTPS scheme on HTTP and WebSocket traffic. [Nginx example](deploy/nginx-location.conf.example) · [Nginx WebSocket guide](https://nginx.org/en/docs/http/websocket.html)
+
+Use `workspaceLayout: "account"` to put new users under `<workspaceRoot>/<account>/workspace`. Keep existing tenant state and point `workspaceRoot` at the prepared account Homes. The service account needs private read and write access to those Homes. If the root changes, migrate the absolute paths in existing mappings, workspace records and Session data before switching traffic.
+
+All tenants share the service's OS user. In HTTPS mode the deployment manages model endpoints. Selecting an available model in a conversation saves the route and reasoning effort for that account's new conversations. Existing conversations keep their saved selections. A preference for a personal provider disabled by HTTPS mode stays on disk and the deployment default applies until the account selects an available model.
+
+### Isolated workers
 
 Apply `deploy/web-picker.patch.yml` to the shared Web profile to enable the browser workspace picker. Use a separate Web profile for the worker with `worker.patch.yml` as the last overlay. The shared process supplies `DSH_HOME`, `DSH_MULTIUSER_WORKSPACE`, `DSH_MULTIUSER_IPC`, and `DSH_MULTIUSER_SOCKET`. [Shared Web overlay](deploy/web-picker.patch.yml) · [Tenant overlay](deploy/worker.patch.yml)
 

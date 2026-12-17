@@ -1,6 +1,6 @@
 {
   "name": "dsh-multiuser-system",
-  "version": "0.1.6",
+  "version": "0.1.19",
   "description": "Production-derived multi-user Web bundle with delegated authentication and private tenant workspaces",
   "keywords": [
     "dsh-plugin",
@@ -22,6 +22,7 @@
     "src/*.mjs",
     "src/browser/client.js",
     "src/web.patch.yml",
+    "src/tenant.cordis.yml",
     "deploy",
     "README.md",
     "README.zh.md",
@@ -49,9 +50,9 @@
       ]
     }
   },
-  "scripts": {
-    "build": "node scripts/build.mjs",
-    "test": "node --test tests/*.test.mjs"
+  "dependencies": {
+    "quickjs-emscripten": "0.32.0",
+    "saxes": "6.0.0"
   },
   "devDependencies": {
     "esbuild": "0.28.1"
@@ -60,5 +61,9 @@
     "type": "git",
     "url": "git+https://github.com/qinqinglin/dsh-multiuser-system.git"
   },
-  "homepage": "https://github.com/qinqinglin/dsh-multiuser-system#readme"
+  "homepage": "https://github.com/qinqinglin/dsh-multiuser-system#readme",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
 }

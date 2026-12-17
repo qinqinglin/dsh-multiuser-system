@@ -1,0 +1,11 @@
+{
+  "runtimeMode": "single-process",
+  "publicOrigin": "https://harness.example.com",
+  "authOrigin": "https://accounts.example.com",
+  "authClient": "dsh-web",
+  "authSecret": "replace-with-production-service-credential",
+  "stateRoot": "/var/lib/dsh-multiuser",
+  "workspaceRoot": "/srv/dsh/users",
+  "workspaceLayout": "account",
+  "registerEnabled": true
+}

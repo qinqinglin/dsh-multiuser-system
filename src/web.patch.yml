@@ -4,6 +4,9 @@
     port: !!js ctx.webStartup.port ?? 3080
     tls: !!js ctx.webStartup.tls
     requireDispatch: true
+    compression: gzip
+    compressionLevel: 1
+    compressionThresholdBytes: 1024
 - id: web-runtime
   config:
     publicUrl: !!js ctx.webStartup.publicUrl
@@ -11,8 +14,11 @@
     openBrowser: false
     surfaceContext: false
 - id: bell-ui-login-gate
-  disabled: true
+  disabled: !!js JSON.parse(process.env.DSH_MULTIUSER_CONFIG ?? '{}').runtimeMode !== 'single-process'
+  config:
+    externalLogin: true
 - insert:
     - id: multiuser-system
-      name: dsh-multiuser-system
+      name: ./index.mjs
+      inject: [profileContext, webStartup]
       config: !!js JSON.parse(process.env.DSH_MULTIUSER_CONFIG ?? '{}')
