@@ -31,12 +31,12 @@
       },
       "versions": [
         {
-          "version": "0.1.6",
-          "publishTimestamp": 1796116164,
+          "version": "0.1.19",
+          "publishTimestamp": 1797500097,
           "source": {
             "type": "git",
             "url": "https://github.com/qinqinglin/dsh-multiuser-system",
-            "commit": "ea5dff6f89ef1c53fe7ab2ef2c4a7341fd7d8e69"
+            "commit": "de0ecc5860e70046dbdbea3f28527e2483e4af64"
           },
           "engines": {
             "dsh": "0.2.1-rc.3"

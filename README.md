@@ -264,7 +264,7 @@ Run the migration overlay with `commit: false` to check the list. Confirm paths,
 <a id="discover"></a>
 ## Find it in plugin indexes
 
-On a host with **Custom plugin indexes**, open **Plugins → Discover → Add index source**, then paste the project's raw index URL. The project index currently pins v0.1.6. For the version described here, use the [version-pinned npm install](#install). The repository's `dsh-plugin` topic makes it eligible for community discovery. [Project index](https://raw.githubusercontent.com/qinqinglin/dsh-multiuser-system/main/market/index.json) · [DSH plugin index guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.md) · [Community inclusion rules](https://plugin.dshdesk.com/policy)
+In a compatible Web profile, open **Plugins → Experimental plugins → More** and enable **Custom plugin markets**. Open **Discover → Add index source**, paste the raw project index URL, and search for **DSH Multi-User System**. Select **Install** and confirm the Git source for v0.1.19. The index pins the release commit and lists DSH 0.2.1-rc.3 as the compatible host version. The repository's `dsh-plugin` topic makes it eligible for community discovery. [Project index](https://raw.githubusercontent.com/qinqinglin/dsh-multiuser-system/main/market/index.json) · [DSH plugin index guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.md) · [Community inclusion rules](https://plugin.dshdesk.com/policy)
 
 <a id="verify"></a>
 ## Build and verify

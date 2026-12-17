@@ -264,7 +264,7 @@ Content-Type: application/json
 <a id="discover"></a>
 ## 在插件库中发现
 
-在支持「自定义插件索引」的宿主里，打开「插件 → 发现 → 添加索引源」并粘贴项目索引的 Raw 地址。项目索引目前固定在 v0.1.6。安装本文介绍的版本时，请使用 [固定版本的 npm 安装命令](#install)。公开仓库使用 `dsh-plugin` Topic，供社区发现。 [项目索引](https://raw.githubusercontent.com/qinqinglin/dsh-multiuser-system/main/market/index.json) · [DSH 插件索引指南](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.zh.md) · [社区收录规则](https://plugin.dshdesk.com/policy)
+在兼容的 Web profile 中打开「插件 → 实验性插件 → 更多」，启用「自定义插件市场」。进入「发现 → 添加索引源」，粘贴项目索引的 Raw 地址，然后搜索「DSH 多用户系统」。选择「安装」并确认 v0.1.19 的 Git 来源。索引固定到发布提交，声明兼容 DSH 0.2.1-rc.3。公开仓库使用 `dsh-plugin` Topic，供社区发现。 [项目索引](https://raw.githubusercontent.com/qinqinglin/dsh-multiuser-system/main/market/index.json) · [DSH 插件索引指南](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.zh.md) · [社区收录规则](https://plugin.dshdesk.com/policy)
 
 <a id="verify"></a>
 ## 构建与验证
