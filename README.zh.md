@@ -6,7 +6,14 @@
 
 ## 概要
 
-为二次开发的 DeepSeek Harness 提供一个共享 Web 入口。成员可以使用已有账号登录，在开放自助注册时创建新账号，并在自己的 `workspace` 内工作。支持的 A2A 请求也可以通过同一入口路由到已有租户。
+DSH 多用户系统为兼容的 DeepSeek Harness Web 部署提供团队共用的入口。用户可以用已有 BellAI 账号登录，或在开放自助注册时创建账号。每个账号拥有独立的工作区、会话历史、设置和租户运行环境。
+
+- **账号与访问**：接入已有账号服务，提供登录、注册、会话与账号管理，以及模块权限和在线状态。
+- **工作区与执行**：按租户管理项目文件夹、上传、文件工具、默认模型、智能体预设和工作流。可选择共享进程或隔离工作进程。
+- **业务集成**：按手机号或外部用户 ID 路由 A2A 会话，也可在获准的外部网站中嵌入租户工作区或智能体会话。
+- **工程工具**：提供租户范围内的 CAD/CAE、工程图预览与下载、动力学仿真，以及部署方配置的扩展工具。
+
+本文介绍 [v0.1.19](https://github.com/qinqinglin/dsh-multiuser-system/releases/tag/v0.1.19)。
 
 <a id="comparison"></a>
 ## 二次开发时，这个插件解决什么问题？
@@ -17,10 +24,10 @@
 | --- | --- | --- | --- | --- |
 | 登录与注册 | 提供登录、注册表单，可用演示账号库或接外部认证接口 | 管理员按项目建号，成员用项目账号登录 | 提供登录门户，由管理员在服务器上建号 | 接入已有账号服务，可开放自助注册，注册成功自动开通工作区 |
 | 工作区与文件 | — | 用户目录通过符号链接访问项目文件，管理员可同步链接 | 每用户独立 Home，浏览器文件抽屉支持上传和下载 | 每账号有私有默认 `workspace`，用户可在网页内新建并登记子工作区 |
-| 会话与运行隔离 | 浏览器保存会话令牌，刷新后可以恢复登录 | 单实例按工作目录过滤会话，普通用户固定在工作区写入模式 | 各用户的 DSH 实例由不同 OS 账号运行 | 私有 IPC 将请求交给按需启动的租户进程，每个进程使用自己的 `DSH_HOME` 和工作区 |
+| 会话与运行隔离 | 浏览器保存会话令牌，刷新后可以恢复登录 | 单实例按工作目录过滤会话，普通用户固定在工作区写入模式 | 各用户的 DSH 实例由不同 OS 账号运行 | 可选共享进程内的租户上下文，或通过私有 IPC 连接按需启动的隔离工作进程。各租户拥有自己的 `DSH_HOME` 和工作区 |
 | 账号与租户管理 | 演示模式支持列出和删除账号、控制注册开关 | 支持项目和用户管理、停用账号、绑定目录 | 命令行建号、改密和删号，可为每个用户配置 API Key | 管理接口支持开通、撤销会话、启用或停用账号，以及轮换 UUID |
 | 部署与已有数据 | 作为 Web profile 插件安装 | 作为 Web profile 插件安装，可绑定已有项目目录 | 单独运行网关服务，可配置用户目录和实例端口 | 从 npm 安装到兼容 Web profile，迁移时沿用已有用户的工作区和 Home 路径 |
-| A2A 路由到 Web 租户 | — | — | — | 授权的 `user_phone` 请求进入与 Web 界面相同的已开通租户进程 |
+| A2A 路由到 Web 租户 | — | — | — | 授权的 `user_phone` 请求进入对应 Web 租户。单进程也支持按业务客户端分配 `user_id` 工作区 |
 
 **对于已有生产环境的团队**，迁移后用户可以沿用原账号打开自己的原工作区，授权的业务后端也可通过 A2A 在同一个租户下执行任务。
 
@@ -34,8 +41,10 @@
 - [通过 npm 安装](#install)
 - [登录与注册](#accounts)
 - [私有工作区](#workspace)
-- [请求如何进入租户](#architecture)
-- [用外部用户 ID 接入 A2A](#a2a)
+- [运行模式与请求路由](#architecture)
+- [单进程工具与集成](#tenant-capabilities)
+- [A2A 与外部业务系统](#a2a)
+- [将 Web 会话嵌入外部网站](#embed)
 - [生产部署](#deploy)
 - [迁移现有工作区](#migration)
 - [在插件库中发现](#discover)
@@ -44,13 +53,13 @@
 <a id="install"></a>
 ## 通过 npm 安装
 
-使用 Node.js 24 或更高版本，以及支持 Web 请求分派和工作区根目录限制的 DSH Web 构建。工作进程模式另需私有 IPC。 [npm 包页面](https://www.npmjs.com/package/dsh-multiuser-system)
+使用 Node.js 24 或更高版本，以及支持 Web 请求分派和工作区根目录限制的 DSH Web 构建。插件声明的 `engines.dsh` 为 `0.2.1-rc.3`。单进程使用兼容的 Bell Harness 源码项目，工作进程需要私有 IPC。 [npm 包页面](https://www.npmjs.com/package/dsh-multiuser-system/v/0.1.19) · [包配置](package.json)
 
 ```powershell
-dsh plugin --profile web add dsh-multiuser-system
+dsh plugin --profile web add dsh-multiuser-system@0.1.19
 ```
 
-在兼容的源码项目目录可运行 `pnpm dsh plugin --profile web add dsh-multiuser-system`。安装前需已有对应的 profile。安装后填写账号服务凭据及所选运行模式的配置，再启动 Web profile。 [GitHub Releases](https://github.com/qinqinglin/dsh-multiuser-system/releases)
+安装前须已有 `web` profile。在兼容的源码项目中运行时，给上面的安装命令加上 `pnpm` 前缀。按 [所选运行模式](#deploy) 为 Web 进程设置 `DSH_MULTIUSER_CONFIG`，运行 `dsh web`（源码项目中用 `pnpm dsh web`），然后打开配置的公开地址并登录。 [GitHub Releases](https://github.com/qinqinglin/dsh-multiuser-system/releases)
 
 <a id="accounts"></a>
 ## 登录与注册
@@ -65,6 +74,14 @@ dsh plugin --profile web add dsh-multiuser-system
 | 签发浏览器会话 | Web 进程签发随机会话 Cookie，设置 HttpOnly 和 SameSite=Strict，并在 SQLite 里保存令牌的 SHA-256 摘要。HTTPS 部署同时设置 Secure。之后的请求通过会话找到租户，退出、到期或管理员撤销会结束会话。 |
 
 如果账号已注册但工作区开通失败，页面会提示工作区尚未就绪。处理好部署环境的目录问题后，使用已创建的账号登录即可重试开通。登录页面和会话处理都由插件提供。 [账号请求处理](src/index.mjs) · [租户和会话存储](src/store.mjs)
+
+打开「设置 → 常规」查看当前账号并退出。退出会撤销该账号的浏览器会话。会话默认有效 8 小时。浏览器重新获得焦点或尝试重连时会检查会话状态，过期后提示重新登录。
+
+启用 BellAI 代理后，登录的浏览器会加载智能体广场、具身功能、知识库和工坊权限。智能体广场、知识库和工坊支持禁用、使用和管理三档权限，Web 插件可通过 `bellUserFeatures` 读取。登录页面打开期间，浏览器每 30 秒发送一次在线心跳，统计页面在线状态，与模型是否正在运行无关。 [账号权限](src/client/gatewayFeatures.ts) · [在线心跳](src/client/presence.ts)
+
+### 账号管理
+
+设置 `adminSecret` 后，可以使用 `POST /__gw/internal/account`。请求携带 `Authorization: Bearer <admin-secret>`，JSON 请求体包括 `action`、写入 `phone` 的服务端确认账号名，以及 `userId` 中的账号服务 UUID。用 `provision` 开通租户，用 `revoke` 撤销浏览器会话，用 `disable` 或 `enable` 停用或启用访问。用 `rotate` 轮换 UUID 时同时传入 `previousUserId`，继续使用原工作区和历史。改密在下次登录时生效，若还需让用户立即退出，可使用 `revoke`。 [账号管理接口](src/index.mjs)
 
 <a id="workspace"></a>
 ## 私有工作区
@@ -84,64 +101,99 @@ dsh plugin --profile web add dsh-multiuser-system
 登录页和目录选择器截图来自本地测试账号。
 
 <a id="architecture"></a>
-## 请求如何进入租户
+## 运行模式与请求路由
 
 ```mermaid
 flowchart LR
-  B["浏览器"] -->|登录或注册| H["共享 DSH Web"]
-  H -->|调用账号接口一次| A["账号服务"]
-  H -->|按会话查找工作区| S["SQLite 租户与会话存储"]
-  H -->|本机私有 IPC| W["按需启动的租户工作进程"]
-  W --> F["私有工作区和 Harness Home"]
+  B["浏览器"] --> H["共享 DSH Web"]
+  C["A2A 客户端"] --> H
+  H -->|验证账号| A["BellAI 账号服务"]
+  H -->|解析租户| S["SQLite 租户与浏览器会话"]
+  H -->|单进程| T["租户 Cordis 上下文"]
+  H -->|工作进程| W["通过私有 IPC 连接租户工作进程"]
+  T --> F["租户工作区和 Harness Home"]
+  W --> F
 ```
 
-共享 Web 进程先向浏览器提供登录页，后续已认证的应用请求通过私有套接字分派到租户工作进程。生产环境由启动器提供进程与文件系统隔离。
+| 模式 | 每个租户如何运行 | 部署要求 |
+| --- | --- | --- |
+| `single-process` | 首次访问时在共享 Web 进程内挂载独立的 Cordis 上下文，拥有自己的会话、设置、工具和路由 | 兼容的 Bell Harness 源码项目。所有租户共享 Web 服务的操作系统账号。需要进程级隔离时使用隔离工作进程。 |
+| `worker`（默认） | 按需启动独立 Web 工作进程，拥有自己的 `DSH_HOME` 和 `workspace`，通过私有 IPC 转发 HTTP 和 WebSocket | 单独的租户 profile，生产环境需要外部隔离启动器。`maxWorkers` 控制容量，`workerIdleMs` 控制空闲关闭。 |
 
-### 在兼容的源码项目中运行单进程 Web
+网关在登录前提供登录页和静态资源。登录后的 HTTP 调用和浏览器 WebSocket 进入当前认证租户。单进程模式允许租户插件注册 `/api/` 以外的路径。登录、共享静态资源、BellAI 代理和 A2A 由网关分别处理。工作进程模式转发 `/api/`、`/bell-client/`，以及运维人员在 `workerRoutes` 配置的前缀。
 
-Bell Harness 为每个单进程租户加载 `deployments/bell/services.patch.yml` 中的 `tenant-services` 组。把共用的业务插件加入该组，重启 Web 后即可为所有租户生效。Cordis 配置表达式可以用 `ctx.get('tenantDeployment')` 读取租户专用服务配置。
+单进程模式下，`GET /api/session/list` 等允许只读访问的 RPC 可带一个 `args` 查询参数，值为 URL 编码的 JSON 对象。响应沿用普通 RPC 格式。会改变状态的调用使用 `POST`。租户动态 Cordis 接口支持读取插件清单（`inventory`）和同步检查清单（`syncInspectManifest`），其中 `inventory` 也支持 `GET`。从 Web 文件卡片打开文件时使用浏览器预览。 [租户 Web 分派](src/shared-tenant.mjs)
 
-在服务环境或 Harness 主目录的 `.env` 中设置 `BELLAI_VOICE_TRANSCRIPTION_URL`、`BELLAI_VOICE_TRANSCRIPTION_MODEL` 和 `BELLAI_VOICE_TRANSCRIPTION_API_KEY`，启用共享语音识别。填写完整的 HTTPS `/audio/transcriptions` 接口地址。新旧账号自动使用自定义 OpenAI 兼容接口。语音设置页以只读方式显示接口地址和模型。宿主进程将录音发往指定接口，API 密钥保留在服务端。
+<a id="tenant-capabilities"></a>
+## 单进程工具与集成
 
-在启动配置中将 `runtimeMode` 设为 `"single-process"`。Web 在租户首次使用时挂载独立的 Cordis 上下文。插件提供登录、路由、默认工作区登记和预设选择，并沿用现有账号映射和会话数据。
+兼容的 Bell Harness 源码项目提供 Web 基础预设和平台预设配置。部署方决定启用哪些工具。配置 BellAI 宿主集成后，网关通过 `GET /api/platform/agent-catalog` 提供平台智能体目录，由宿主验证服务凭据。把业务插件加入 `deployments/bell/services.patch.yml` 的 `tenant-services` 组，重启 Web 后即可为各租户加载。Cordis 配置表达式可以用 `ctx.get('tenantDeployment')` 读取当前租户的服务配置。 [预设加载](src/shared-presets.mjs) · [业务服务加载](src/shared-tenant.mjs)
 
-登录后，应用 HTTP 请求可以访问当前租户运行时已注册的路径，包括 `/api/` 以外的路径。登录、共享静态资源、BellAI 代理和 A2A 沿用各自的处理程序。租户请求继续校验工作区和部署凭据。文件卡片会提示主机桌面不可用，仍可在浏览器中预览文件。
+### 工作区工具与智能体执行
 
-已启用的只读 RPC 也支持 `GET`，例如登录后可打开 `/api/session/list`。需要参数时，将 RPC 的命名参数对象编码为 JSON，通过单个 `args` 查询参数传入。响应沿用普通 RPC 格式。修改状态的 RPC 使用 `POST`。
+| 功能 | 使用方式 |
+| --- | --- |
+| 工作区文件与搜索 | 上传文件，按 glob 或正则表达式搜索，读取工作区内的指令与技能。工作区技能可以放在 `.dsh/skills` 或 `.agents/skills`。 |
+| 会话与任务 | 在当前账号中搜索或跟踪会话、设定目标、响应审批，或查看定时与后台任务。界面展示的操作由部署方配置。 |
+| 项目命令 | 通过浏览器终端或已启用的 `bash`、`pwsh` 操作工作区。工作区命令适配器支持目录导航、列表、读取和创建目录等限定操作。 |
+| 代码与工作流 | 在 PTC 预设中通过 `run_code` 执行只使用可擦除类型语法的 TypeScript。每次调用启动独立的 QuickJS 环境，可调用当前会话的工具。工作流在受限环境中运行脚本，可调用租户内的进程内子智能体。任务工具可查看该租户已登记的任务。 |
+| 部署方提供的能力 | 兼容的预设和服务可接入工业知识检索、轴承与材料分析、拓扑优化、虚拟实验室、设备和隔离 Python。各项集成需要相应的后端或服务配置，设备操作沿用部署方的审批和中继规则。 |
 
-单进程租户可调用的动态 Cordis RPC 为 `inventory` 和 `syncInspectManifest`。每个租户读取自己的清单，并更新自己的检查清单。`inventory` 也支持 `GET`。
+在 `account` 布局中，对话文件工具可以读取账号 Home，包括 `attachments/`，写入范围是工作区。符号链接解析后的路径须位于允许的根目录内。在 `split` 布局中，文件工具以工作区为根。 [文件系统适配器](src/shared-fs.mjs) · [工作区技能](src/tenant-skills.mjs)
 
-使用 `workspaceLayout: "account"` 时，对话文件工具可以读取当前账号整个 Home，包括 `attachments/` 中上传的文件。请求路径及软链接解析后的目标都必须位于该 Home 内。文件写入和默认工作目录使用 `workspace/`。请把共享服务凭据保存在账号 Home 之外。
+Linux 上的原生 Bash 使用 `/usr/bin/bwrap` 提供隔离，支持管道和重定向。Bash 默认从会话工作区启动，在 `account` 布局中挂载账号 Home，在 `split` 布局中挂载工作区。它遵守只读和工作区写入权限，清理进程环境，在无网络的命名空间中运行。Bubblewrap 无法启动时调用会失败。`account` 布局的工作区写入模式下，Bash 能修改 Home 下的附件及会话日志等文件。服务凭据和主机套接字应放在挂载目录外。其他平台使用工作区命令适配器。无限制 Shell、主机插件安装和热重载由部署方管理。 [Bash 隔离](src/tenant-bash.mjs) · [工作区终端](src/shared-terminal.mjs)
 
-源码项目提供独占 Web 分派、限定工作区范围的目录选择和 A2A 路由挂载接口。A2A 对话和历史接口可通过已登记的 `user_phone` 选租户，列在 `a2aExternalIdentityClients` 的客户端可使用 `user_id`。
+### 模型、文档与语音
 
-算法模式和 PTC 提供原生 `run_code` 工具。每次调用在独立的 QuickJS 运行环境中执行带可擦除类型语法的 TypeScript，并可调用当前会话的工具。工作流脚本也在受限运行环境中执行，可调用当前租户的进程内子智能体。工作区文件搜索、正则内容搜索、项目指令、Skills 和后台任务登记都使用当前租户的服务。后台任务工具可查看这些服务登记的任务。
+| 功能 | 配置与行为 |
+| --- | --- |
+| 共享模型 | 设置 `BELLAI_LOCAL_MODEL_API_KEY` 和 `BELLAI_LOCAL_MODEL_BASE_URL` 后，租户获得兼容 OpenAI Chat Completions 的 `bellai` 提供商。`BELLAI_LOCAL_MODEL_ID` 默认是 `deepseek-v4-flash`。用 `BELLAI_LOCAL_VISION_MODEL_ID` 配置 ModLens 读图模型，或用 `BELLAI_LOCAL_MODEL_PROVIDER` 选择默认路由。 |
+| 账号级默认模型 | 对话中选用的模型和推理强度会成为该账号新对话的默认值，已有对话保留原选择。HTTPS 部署由服务端统一管理模型端点。如果之前选中的个人提供商在此模式下不可用，则沿用部署默认值，直到账号选中可用模型。 |
+| 文档识别 | 配置共享模型端点和密钥，再设 `BELLAI_LOCAL_VISION_MODEL_ID=qwen3.6`，即可启用单进程文档预设。预设通过固定的 `document-fixed` 路由处理文本和图片。缺少配置时，预设会显示启用条件。 |
+| 托管语音识别 | 同时设置 `BELLAI_VOICE_TRANSCRIPTION_URL`、`BELLAI_VOICE_TRANSCRIPTION_MODEL`、`BELLAI_VOICE_TRANSCRIPTION_API_KEY`。地址须为完整的 HTTPS `/audio/transcriptions` 端点。语音设置只读展示地址和模型，宿主负责上传录音，密钥保留在服务端。 |
 
-仿真预设将六个载荷分量发送给部署的应力预测服务。用 `DSH_MULTIUSER_SIMULATION_URL` 可覆盖现有仿真预设的服务地址。动力学支持从当前工作区的 `.urdf` 文件或内联 URDF 加载模型，再执行模型检查、动力学与运动学求解。`DYNAMICS_SERVICE_URL` 填写 `/dynamics` 之前的服务基础地址，省略时使用应用服务地址。模型 ID 属于当前租户运行时，重启或旧 ID 被淘汰后需重新加载模型。
+[模型设置](src/shared-settings.mjs) · [租户模型与文档配置](src/shared-tenant.mjs) · [语音配置](src/config.mjs)
 
-共享 Web 对所有账号使用源码项目的平台预设配置。工具是否启用由部署配置决定。共享 Web 为工作区访问、命令和租户专用后端提供适配器。为所用功能配置服务端点和凭据。材料和拓扑产物保存在账号目录中，访问时需通过该账号登录。设备工具按设备配置使用审批和浏览器中继。
+### 工程工具与租户产物
 
-在 Linux 上，共享 Web 的 `bash` 工具运行原生 Bash，支持管道和重定向。在 `/usr/bin/bwrap` 安装 Bubblewrap，并启用它所需的命名空间。每条命令使用独立的网络命名空间、重新设置的环境变量和只读的运行时程序及库。账号布局下，Bash 可在当前租户的整个 Home 内运行，工作区写入模式会将 Home 挂载为可读写，只读模式则挂载为只读。分离布局下，Bash 挂载当前工作区作为租户目录。两种布局都默认从会话的工作区目录启动 Bash。账号布局下的写操作可修改附件和会话日志等应用管理的文件。请将服务凭据和宿主套接字放在 Bash 挂载范围之外。工具拒绝无限制访问，Bubblewrap 无法启动时会报错。其他平台使用工作区命令适配器。
+| 功能 | 使用方式 |
+| --- | --- |
+| CAD 与 CAE | 创建参数化长方体和直齿轮，检查已有模型，生成网格并执行静力分析。调用 CAE 工具时传入 CAD 工具返回的项目 ID。当前租户可预览和下载自己的项目文件。 |
+| 工程图工匠 | 通过配置好的绘图服务生成和修订工程图，打开已授权的预览和当前 CAD 视图，获取可用的 PNG、SVG、DXF 或 PDF。预设读取选定的 BellAI 服务凭据，或兼容 `ENGINEERING_DRAWING_API_KEY` / `DSH_ENGINEERING_DRAWING_API_KEY`。 |
+| 应力仿真 | 将三个力分量（N）和三个力矩分量（N·mm）发送给部署方的应力预测服务。用 `DSH_MULTIUSER_SIMULATION_URL` 覆盖服务地址。 |
+| 机器人动力学与运动学 | 加载内联 URDF 或工作区内的 `.urdf` 文件，检查机器人结构，执行动力学或运动学求解。用 `DYNAMICS_SERVICE_URL` 指定 `/dynamics` 前的服务根地址，缺省时使用 BellAI 应用服务地址。模型 ID 仅在当前租户运行环境有效，重启或淘汰后要重新加载。 |
+| 其他工程产物 | 部署启用材料分析或拓扑优化后，产物保存在租户 Home 下，对应 Web 路由要求登录。 |
 
-CAD 参数化长方体、CAE 网格和静力分析，以及工程图和 CAD 产物下载都会核对当前租户的项目 ID。插件登记的项目在 Web 重启后仍可访问。插件上线前创建的远程项目沿用原服务的授权。将宿主运行时管理和无约束的进程执行留在共享租户配置之外。
+插件记录的 CAD 和工程图项目 ID 会持久化。预览和下载校验项目归属。在插件之外创建的已有项目，依照来源服务的授权访问。 [CAD/CAE 适配器](src/tenant-cad.mjs) · [工程图适配器](src/tenant-drawing.mjs) · [动力学适配器](src/tenant-dynamics.mjs)
 
-工作区工具、指令、文件上传和已启用的预设插件运行在租户上下文中。依赖其他执行环境或业务服务的预设会显示不可用的原因。宿主的无限制 Shell、插件安装和热重载由部署管理。
+### 按账号分配独立 CAD/CAE 后端
+
+单进程部署可通过 `DSH_CAE_ENDPOINT` 和 `DSH_CAE_API_KEY` 使用共享 CAD/CAE 服务，也可为账号分配独立后端。在 `DSH_MULTIUSER_CONFIG` 中配置 `caeBackends`，以 BellAI 返回的准确账号名为键，每项填写 `endpoint` 和 `apiKey`。每个账号须使用不同端点，支持 HTTPS 或回环 HTTP。工具、预览和下载使用同一个账号后端。启用映射后，账号须有对应条目才能使用 CAD/CAE。
+
+如需在 Web 运行期间更新映射，将 `DSH_CAE_BACKENDS_FILE` 设为受保护 JSON 文件的绝对路径，文件格式与内联映射一致。文件优先于内联配置。使用原子替换发布文件。映射有变化的账号会在下一次请求时重建租户运行环境，可能中断该账号正在执行的请求。初始文件无效时启动失败，后续读取失败时沿用上一次有效映射。 [映射校验](src/config.mjs) · [映射重新加载](src/cae-backends.mjs)
 
 <a id="a2a"></a>
-## 用外部用户 ID 接入 A2A
+## A2A 与外部业务系统
 
-| 使用场景 | 请求发往 | 用户字段 |
+共享 Web 网关使用 `X-A2A-Client-Id` 和 `Authorization: Bearer <service-key>` 验证业务请求。通过 `a2aClients` 或环境变量 `A2A_CLIENT_KEYS` 配置业务密钥。密钥至少 32 字节，保留在调用方后端。A2A 租户对话和历史接口每次请求使用一种身份字段。
+
+| 场景 | 共享网关模式 | 身份字段 |
 | --- | --- | --- |
-| 在已有 Web 租户的私有工作区运行 | 安装本插件的共享 Web 地址 | `user_phone` |
-| 为外部应用用户创建或访问会话 | 启用了外部身份的独立 A2A 服务 | `user_id` |
+| 在 Web 用户的工作区执行任务 | 单进程或工作进程 | `user_phone`，即 BellAI 账号对应的中国大陆手机号。手机号未绑定租户时，可通过 BellAI 手机号登录接口解析身份并开通租户。 |
+| 为外部应用的用户分配独立会话和工作区 | 单进程，调用方列于 `a2aExternalIdentityClients` 或 `A2A_EXTERNAL_IDENTITY_CLIENTS` | `user_id`，由调用方分配的稳定字符串。网关按客户端 ID 和用户 ID 的组合区分租户。与已有手机号或 Web UUID 相同的值也按外部身份处理。 |
+| 接入单独部署的 A2A | 开启外部身份的独立 A2A 服务 | `user_id`，遵循该 A2A 服务的外部身份配置。 |
 
-### 后端使用 `user_id` 接入
+业务应用先在自己的后端验证终端用户，再转发 A2A 请求。`user_id` 长度上限为 256 个字符，须非空且无首尾空白或控制字符。工作进程模式还须在租户 Web profile 配置匹配的 A2A 客户端。单进程租户对话使用部署方的 `A2A_AGENT_PRESETS` 预设映射。
 
-使用支持外部身份的独立 DSH A2A 服务的业务 HTTP 接口。通过该服务随附的配置，将 `A2A_CLIENT_KEYS` 设置为客户端 ID 到服务密钥的 JSON 映射，将 `A2A_EXTERNAL_IDENTITY_CLIENTS` 设置为客户端 ID 数组，例如 `["integration"]`。服务密钥至少 32 个字符，保存在调用方后端。
+| 操作 | 路径 |
+| --- | --- |
+| 发现智能体 | `GET /a2a/.well-known/agent-card.json`，由宿主公开提供，无需租户身份 |
+| 发起、流式执行或回复租户对话 | `POST /a2a/chat/start`、`/a2a/chat/stream`、`/a2a/chat/respond` |
+| 查询会话列表、事件或消息 | `GET /a2a/conversations`、`GET /a2a/conversations/<conversation_id>/events` 或 `GET /a2a/conversations/<conversation_id>/messages` |
+| 创建技能会话 | `POST /a2a/skills/create` |
+| 调用宿主配置的服务 | `POST /a2a` 用于 JSON-RPC，`POST /a2a/documents/extract` 和 `/a2a/documents/text` 用于文档提取。这些路由使用业务服务凭据。 |
 
-调用方后端先验证本系统用户，再发送稳定账号标识 `user_id`。A2A 服务验证客户端 ID 和 Bearer 密钥，按 `(客户端 ID, user_id)` 在本地确定会话归属。外部身份模式直接在 A2A 服务解析身份，无需调用账号服务做密码登录。ID 非空，最多 256 个字符，首尾无空白且不含控制字符。
-
-请求发往已配置的 A2A 服务地址。聊天请求在 JSON 请求体里传 `user_id`，会话查询在 URL 查询参数里传。
+写请求在 JSON 请求体中传身份字段，读会话时在查询参数中传身份字段。例如外部身份客户端可这样发起对话。
 
 ```http
 POST /a2a/chat/start
@@ -152,19 +204,18 @@ Content-Type: application/json
 {"user_id":"account-7","content":"总结项目笔记。"}
 ```
 
-```http
-GET /a2a/conversations?user_id=account-7
-X-A2A-Client-Id: integration
-Authorization: Bearer <service-key>
-```
+创建成功后返回 `202 Accepted`，包含 `conversation_id` 和 `session_id`。带相同客户端凭据请求 `GET /a2a/conversations?user_id=account-7` 或 `GET /a2a/conversations/<conversation_id>/messages?user_id=account-7`。手机号客户端改传 `user_phone`，例如 `GET /a2a/conversations?user_phone=13800138000`。 [A2A 请求分派](src/index.mjs) · [外部身份解析](src/account.mjs)
 
-创建聊天返回 `202 Accepted`，包含 `conversation_id` 和 `session_id`。后续查询保留原客户端 ID 和用户 ID，例如 `GET /a2a/conversations/<conversation_id>/messages?user_id=account-7`。
+<a id="embed"></a>
+## 将 Web 会话嵌入外部网站
 
-### 进入已有 Web 租户的工作区
+在 `embedAllowedOrigins` 填写允许承载 iframe 的父页面 Origin，非默认端口也要写入。生产环境使用 HTTPS，本地测试可用回环 HTTP。列表为空时，嵌入关闭。
 
-在共享 Web 进程的 `a2aClients` 和工作进程的 A2A 服务配置里填入相同的业务客户端 ID 和密钥。先让租户登录一次，或通过账号管理接口、迁移完成开通。业务请求沿用相同的服务请求头，以 `user_phone` 传入该账号登记的大陆手机号。例如用 `GET /a2a/conversations?user_phone=13800138000` 查会话，或把 `{"user_phone":"13800138000","content":"总结项目笔记。"}` 发给 `POST /a2a/chat/start`。
+1. 由父页面后端向 `POST /__gw/internal/embed-ticket` 发请求，在 `phone` 填写已验证的大陆手机号，在 `parentOrigin` 填写父页面 Origin。`X-Bell-Client-Id` 和 `X-Bell-Service-Key` 使用已配置的账号服务凭据。
+2. 在 60 秒内使用返回的 `embedUrl`。先为 iframe 设置 `credentialless`，再赋值 `src`。此流程需要新版 Chrome、Edge 等支持该属性的浏览器。
+3. iframe 将一次性票据兑换为独立的浏览器会话，然后打开租户工作区。为技能会话签发的票据会直接打开该会话。
 
-浏览器拿到的 `userId` 是账号服务当前的 UUID。A2A 的 `user_id` 标识该业务调用方名下的外部会话归属。要将外部身份接到已有 Web 工作区，部署需要显式的身份映射和租户路由。插件 `0.1.6` 的共享 Web 入口接收到 `user_id` 会返回 `422 invalid_identity`。 [共享 Web 请求分派](src/index.mjs)
+如需打开技能会话，向 `POST /a2a/skills/create` 发送 `user_phone`、非空 `content` 和 `parentOrigin`，并同时携带 A2A 和账号服务两组凭据。响应在会话 ID 之外还包含 `embedUrl` 和 `expiresIn`。省略 `parentOrigin` 时返回普通 A2A 响应。`user_id` 客户端可通过 A2A 创建技能会话，嵌入能力用于手机号账号。 [嵌入票据](src/embed.mjs) · [嵌入会话路由](src/index.mjs)
 
 <a id="deploy"></a>
 ## 生产部署
@@ -178,18 +229,22 @@ Authorization: Bearer <service-key>
 | `stateRoot`、`workspaceRoot` | 租户状态目录和工作区根目录的绝对路径。 |
 | `workspaceLayout`、`legacyUnixUserPrefix` | 将 `workspaceLayout` 设为 `account`，统一 Home 和工作区的根目录。在 Linux 上可用 `legacyUnixUserPrefix` 校验旧目录归属。 |
 | `worker.command`、`worker.args`、`worker.env` | 工作进程启动器、具名 profile 参数和工作进程环境，例如默认模型。 |
-| `workerIsolation`、`registerEnabled` | 生产启动器类型和自助注册开关。 |
-| `a2aClients` | 已授权业务客户端 ID 和密钥映射，用于将 A2A 请求路由到已开通的手机号租户。 |
+| `runtimeMode`、`workerIsolation` | 选择 `single-process` 或 `worker`。生产工作进程使用 `external` 隔离。 |
+| `workerStartupMs`、`workerIdleMs`、`maxWorkers`、`workerRoutes` | 工作进程启动超时、空闲关闭、容量和附加请求路径前缀。默认容量为 16，空闲关闭默认禁用（`0`）。 |
+| `registerEnabled`、`sessionSeconds`、`timeoutMs`、`adminSecret` | 自助注册开关、浏览器会话有效期、账号服务超时及可选的账号管理密钥。 |
+| `a2aClients`、`a2aExternalIdentityClients` | 业务客户端密钥和单进程中允许使用 `user_id` 的客户端。见 [A2A 集成](#a2a)。 |
+| `embedAllowedOrigins` | 允许启动 iframe 会话的父页面 Origin。见 [嵌入说明](#embed)。 |
+| `caeBackends` | 可选的独立 CAD/CAE 后端映射，以准确账号名为键。见 [单进程工具与集成](#tenant-capabilities)。 |
 
 ### 通过 Nginx 运行单进程
 
-使用插件 `0.1.9` 或更高版本。将 `runtimeMode` 设为 `single-process`，将 `publicOrigin` 设为外部访问的 HTTPS 地址，使用非默认端口时带上端口。填写现有账号服务凭据，省略 worker 和 `legacyUnixUserPrefix` 配置。 [单进程配置示例](deploy/single-process.config.example.json)
+将 `runtimeMode` 设为 `single-process`，将 `publicOrigin` 设为外部访问的 HTTPS 地址，使用非默认端口时带上端口。填写现有账号服务凭据，省略 worker 和 `legacyUnixUserPrefix` 配置。 [单进程配置示例](deploy/single-process.config.example.json)
 
 使用 `--host 127.0.0.1 --port 33080` 启动 Web profile。用包内示例在本机 Nginx 处理 TLS。在 Nginx 的 `http` 块中将 `$http_upgrade` 映射为 `$connection_upgrade`，配置 `default upgrade;` 和 `'' close;`。Nginx 须保留公开地址的 Host 并覆盖 `X-Forwarded-Proto` 和 `X-Real-IP`。插件校验 HTTP 和 WebSocket 请求来自本机回环且由 HTTPS 转发。 [Nginx 示例](deploy/nginx-location.conf.example) · [Nginx WebSocket 指南](https://nginx.org/en/docs/http/websocket.html)
 
 设置 `workspaceLayout: "account"` 后，新用户的工作区位于 `<workspaceRoot>/<账号>/workspace`。沿用已有租户状态，指向整理后的账号主目录，并给服务账号授予私有读写权限。如果更换根目录，在切流量前迁移已有映射、工作区记录和会话数据里的绝对路径。
 
-所有租户共享服务进程的操作系统账号。HTTPS 模式由部署管理模型端点。在对话中选择可用模型后，所选路由和推理强度保存为当前账号新对话的默认值。已有对话保留各自的选择。如果此前选择的个人提供商在 HTTPS 模式下停用，该设置仍存于磁盘，账号选择可用模型前使用部署默认值。
+部署后用两个账号分别登录并打开一个项目，核对各自的工作区、会话和设置。用真实的租户请求验证已启用的集成。
 
 ### 隔离工作进程
 
@@ -197,7 +252,7 @@ Authorization: Bearer <service-key>
 
 在 Linux 生产环境中，把 `workerIsolation` 设为 `external`，给 `worker.command` 填写启动器的绝对路径。为工作进程提供本租户目录、私有 IPC、运行依赖和所需的服务网络权限。`allowUnconfined` 用于本机回环开发。 [Podman 启动器](deploy/podman-worker.sh) · [systemd 服务单元](deploy/multi-user.service.example) · [Nginx 示例](deploy/nginx-location.conf.example)
 
-默认模型由租户工作进程的 profile 或其环境配置。账号管理场景可先设置 `adminSecret`，再通过 `POST /__gw/internal/account` 执行开通、撤销、启用、停用或 UUID 轮换。改密在下次登录时生效。需要用户立即退出时，撤销已有会话。
+默认模型由租户工作进程的 profile 或其环境配置。两种运行模式都可以通过共享网关进行 [账号管理](#accounts)。
 
 <a id="migration"></a>
 ## 迁移现有工作区
@@ -209,7 +264,7 @@ Authorization: Bearer <service-key>
 <a id="discover"></a>
 ## 在插件库中发现
 
-在支持「自定义插件索引」的宿主里，打开「插件 → 发现 → 添加索引源」并粘贴项目索引的 Raw 地址。索引固定到公开 Git 提交。公开仓库使用 `dsh-plugin` Topic，供社区发现。 [项目索引](https://raw.githubusercontent.com/qinqinglin/dsh-multiuser-system/main/market/index.json) · [DSH 插件索引指南](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.zh.md) · [社区收录规则](https://plugin.dshdesk.com/policy)
+在支持「自定义插件索引」的宿主里，打开「插件 → 发现 → 添加索引源」并粘贴项目索引的 Raw 地址。项目索引目前固定在 v0.1.6。安装本文介绍的版本时，请使用 [固定版本的 npm 安装命令](#install)。公开仓库使用 `dsh-plugin` Topic，供社区发现。 [项目索引](https://raw.githubusercontent.com/qinqinglin/dsh-multiuser-system/main/market/index.json) · [DSH 插件索引指南](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.zh.md) · [社区收录规则](https://plugin.dshdesk.com/policy)
 
 <a id="verify"></a>
 ## 构建与验证
@@ -221,4 +276,4 @@ npm test
 npm pack
 ```
 
-插件测试覆盖账号服务调用次数、租户映射、浏览器会话、请求分派和迁移。Harness 冒烟测试通过本地账号服务替身验证注册、登录和创建目录。浏览器代码有改动时，重新构建并提交 `src/browser/client.js`，让固定 Git 提交的安装能直接加载它。请在目标生产环境验证账号服务、模型访问和工作进程隔离。 [插件测试](tests/multiuser.test.mjs) · [Harness 冒烟测试](tests/harness-smoke.mjs)
+插件测试覆盖委托登录和注册、租户映射、浏览器会话、迁移、托管模型设置、URDF 解析和 QuickJS 执行。Harness 冒烟测试通过本地账号服务替身验证注册、登录和创建目录。浏览器代码有改动时，重新构建并提交 `src/browser/client.js`，让固定 Git 提交的安装能直接加载它。请在目标生产环境验证账号服务、模型访问和工作进程隔离。 [插件测试](tests/multiuser.test.mjs) · [工程与执行测试](tests/shared-engineering.test.mjs) · [Harness 冒烟测试](tests/harness-smoke.mjs)
